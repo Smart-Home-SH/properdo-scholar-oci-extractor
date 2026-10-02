@@ -10,3 +10,6 @@ wheels/
 .venv
 
 storage_uploads/
+
+.env*
+!.env.example
