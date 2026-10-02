@@ -1,0 +1,60 @@
+from uuid import UUID
+from src.application.interfaces.ai import IAiExtractionProvider
+from src.application.interfaces.repository import IDossierRepository
+from src.application.interfaces.storage import IFileStorageService
+from src.domain.entities import ExtractedFieldEntity
+from src.domain.enums import ExtractionStage
+
+
+class TriggerExtractionUseCase:
+    def __init__(
+        self,
+        repository: IDossierRepository,
+        ai_provider: IAiExtractionProvider,
+        storage: IFileStorageService,
+    ):
+        self.repository = repository
+        self.ai_provider = ai_provider
+        self.storage = storage
+
+    async def execute(self, dossier_id: UUID) -> None:
+        dossier = await self.repository.get_by_id_with_documents_async(dossier_id)
+        if dossier is None:
+            raise KeyError(f"Dossier {dossier_id} not found")
+
+        for doc in dossier.documents:
+            doc.extraction_stage = ExtractionStage.CLASSIFYING
+            classify_content = await self.storage.download_async(doc.storage_key)
+            document_type = await self.ai_provider.classify_async(
+                classify_content, doc.content_type
+            )
+            doc.document_type = document_type
+
+            doc.extraction_stage = ExtractionStage.EXTRACTING
+            extract_content = await self.storage.download_async(doc.storage_key)
+            result = await self.ai_provider.extract_async(
+                extract_content, document_type
+            )
+
+            if not result.success:
+                doc.extraction_stage = ExtractionStage.FAILED
+                continue
+
+            doc.extraction_stage = ExtractionStage.NORMALIZING
+
+            for field in result.fields:
+                extracted_field = ExtractedFieldEntity(
+                    dossier_id=dossier.id,
+                    source_document_id=doc.id,
+                    field_name=field.field_name,
+                    normalized_value=field.value,
+                    confidence_score=field.confidence_score,
+                    source_page=field.source_page,
+                )
+                await self.repository.add_extracted_field_async(extracted_field)
+
+            doc.extraction_stage = ExtractionStage.COMPLETE
+
+        dossier.mark_ai_processed()
+        await self.repository.update_async(dossier)
+        await self.repository.save_changes_async()

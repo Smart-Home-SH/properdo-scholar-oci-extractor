@@ -1,0 +1,41 @@
+import uuid
+from typing import BinaryIO
+import aioboto3
+from src.application.interfaces.storage import IFileStorageService
+from src.config import settings
+
+
+class S3FileStorageService(IFileStorageService):
+    def __init__(self):
+        self.session = aioboto3.Session(
+            aws_access_key_id=settings.s3_access_key,
+            aws_secret_access_key=settings.s3_secret_key,
+            region_name=settings.s3_region,
+        )
+        self.bucket = settings.s3_bucket_name
+        self.endpoint_url = settings.s3_service_url
+
+    async def upload_async(
+        self, content: bytes | BinaryIO, file_name: str, content_type: str
+    ) -> str:
+        key = f"documents/{uuid.uuid4()}_{file_name}"
+        content_bytes = content if isinstance(content, bytes) else content.read()
+
+        async with self.session.client("s3", endpoint_url=self.endpoint_url) as s3:
+            await s3.put_object(
+                Bucket=self.bucket,
+                Key=key,
+                Body=content_bytes,
+                ContentType=content_type,
+            )
+
+        return key
+
+    async def download_async(self, storage_key: str) -> bytes:
+        async with self.session.client("s3", endpoint_url=self.endpoint_url) as s3:
+            resp = await s3.get_object(Bucket=self.bucket, Key=storage_key)
+            async with resp["Body"] as stream:
+                return await stream.read()
+
+    def get_public_url(self, storage_key: str) -> str | None:
+        return f"{self.endpoint_url}/{self.bucket}/{storage_key}"

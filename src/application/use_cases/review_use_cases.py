@@ -1,0 +1,135 @@
+from datetime import datetime, timezone
+from uuid import UUID
+from src.application.dto.review import (
+    ConfirmDossierRequest,
+    DossierSummaryResponse,
+    ExtractedFieldResponse,
+    PrefillResponse,
+)
+from src.application.interfaces.audit import IAuditService, ReviewAuditEventData
+from src.application.interfaces.repository import IDossierRepository
+from src.domain.enums import ConfidenceLevel, DocumentType
+
+REQUIRED_TYPES = {
+    DocumentType.BIRTH_CERTIFICATE,
+    DocumentType.NATIONAL_ID,
+}
+
+REQUIRED_FIELDS = {
+    "given_name",
+    "date_of_birth",
+    "id_number",
+}
+
+
+class GetPrefillUseCase:
+    def __init__(self, repository: IDossierRepository):
+        self.repository = repository
+
+    async def execute(self, dossier_id: UUID) -> PrefillResponse:
+        dossier = await self.repository.get_by_id_with_documents_async(dossier_id)
+        if dossier is None:
+            raise KeyError(f"Dossier {dossier_id} not found")
+
+        fields = await self.repository.get_fields_by_dossier_id_async(dossier_id)
+        present_doc_types = {d.document_type for d in dossier.documents}
+        missing_types = [
+            t.name for t in REQUIRED_TYPES if t not in present_doc_types
+        ]
+
+        present_field_names = {f.field_name for f in fields}
+        missing_required_fields = [
+            f for f in REQUIRED_FIELDS if f not in present_field_names
+        ]
+
+        field_responses: list[ExtractedFieldResponse] = []
+        for f in fields:
+            conf_level = f.confidence_level
+            value = f.reviewer_override if f.reviewer_override is not None else f.normalized_value
+            needs_review = conf_level == ConfidenceLevel.LOW or (
+                f.reviewer_override is None and conf_level == ConfidenceLevel.MEDIUM
+            )
+            field_responses.append(
+                ExtractedFieldResponse(
+                    field_name=f.field_name,
+                    value=value,
+                    confidence_score=f.confidence_score,
+                    confidence_level=conf_level.value,
+                    needs_review=needs_review,
+                    source_document_id=str(f.source_document_id),
+                    reviewer_override=f.reviewer_override,
+                )
+            )
+
+        return PrefillResponse(
+            dossier_id=dossier.id,
+            status=dossier.status.name,
+            fields=field_responses,
+            missing_document_types=missing_types,
+            missing_required_fields=missing_required_fields,
+        )
+
+
+class ConfirmDossierUseCase:
+    def __init__(self, repository: IDossierRepository, audit_service: IAuditService):
+        self.repository = repository
+        self.audit_service = audit_service
+
+    async def execute(
+        self, dossier_id: UUID, actor_id: str, request: ConfirmDossierRequest
+    ) -> None:
+        dossier = await self.repository.get_by_id_with_documents_async(dossier_id)
+        if dossier is None:
+            raise KeyError(f"Dossier {dossier_id} not found")
+
+        fields = await self.repository.get_fields_by_dossier_id_async(dossier_id)
+        field_map = {f.field_name: f for f in fields}
+
+        for override in request.overrides:
+            if override.field_name not in field_map:
+                continue
+
+            field = field_map[override.field_name]
+            old_val = (
+                field.reviewer_override
+                if field.reviewer_override is not None
+                else field.normalized_value
+            )
+            field.reviewer_override = override.new_value
+            field.reviewed_by = actor_id
+            field.reviewed_at = datetime.now(timezone.utc)
+
+            await self.audit_service.record_review_event_async(
+                ReviewAuditEventData(
+                    dossier_id=dossier.id,
+                    actor_id=actor_id,
+                    action="FieldOverride",
+                    field_name=override.field_name,
+                    old_value=old_val,
+                    new_value=override.new_value,
+                )
+            )
+
+        dossier.confirm(actor_id)
+        await self.repository.update_async(dossier)
+        await self.repository.save_changes_async()
+
+
+class ListDossiersUseCase:
+    def __init__(self, repository: IDossierRepository):
+        self.repository = repository
+
+    async def execute(self) -> list[DossierSummaryResponse]:
+        dossiers = await self.repository.get_all_async()
+        return [
+            DossierSummaryResponse(
+                id=d.id,
+                student_id=d.student_id,
+                student_email=d.student_email,
+                status=d.status.name,
+                created_at=d.created_at,
+                updated_at=d.updated_at,
+                document_count=len(d.documents),
+            )
+            for d in dossiers
+        ]
