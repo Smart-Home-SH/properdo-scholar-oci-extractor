@@ -1,10 +1,35 @@
 import base64
+import io
 import json
 import logging
 from typing import BinaryIO
 import litellm
 
 logger = logging.getLogger(__name__)
+
+
+def prepare_image_payload(content_bytes: bytes, content_type: str) -> tuple[str, str]:
+    """
+    Ensures document bytes are converted to a clean base64 image (JPEG/PNG)
+    and returns (base64_str, mime_type) where mime_type is always image/*.
+    Renders PDF page 1 using pypdfium2 if a PDF is provided.
+    """
+    if content_type == "application/pdf" or content_bytes.startswith(b"%PDF-"):
+        try:
+            import pypdfium2 as pdfium
+            pdf = pdfium.PdfDocument(content_bytes)
+            if len(pdf) > 0:
+                pil_image = pdf[0].render(scale=1.5).to_pil()
+                buf = io.BytesIO()
+                pil_image.save(buf, format="JPEG")
+                b64 = base64.b64encode(buf.getvalue()).decode("utf-8")
+                return b64, "image/jpeg"
+        except Exception as e:
+            logger.warning(f"Could not render PDF via pypdfium2: {e}")
+
+    mime = content_type if content_type.startswith("image/") else "image/jpeg"
+    b64 = base64.b64encode(content_bytes).decode("utf-8")
+    return b64, mime
 from src.application.interfaces.ai import (
     ExtractedFieldData,
     ExtractionResult,
@@ -122,7 +147,7 @@ class LiteLLMAiExtractionProvider(IAiExtractionProvider):
             if isinstance(file_content, bytes)
             else file_content.read()
         )
-        base64_data = base64.b64encode(content_bytes).decode("utf-8")
+        base64_data, mime = prepare_image_payload(content_bytes, content_type)
 
         prompt = """
         You are classifying Vietnamese university admission documents.
@@ -148,7 +173,7 @@ class LiteLLMAiExtractionProvider(IAiExtractionProvider):
                     {
                         "type": "image_url",
                         "image_url": {
-                            "url": f"data:{content_type};base64,{base64_data}"
+                            "url": f"data:{mime};base64,{base64_data}"
                         },
                     },
                 ],
@@ -195,7 +220,7 @@ class LiteLLMAiExtractionProvider(IAiExtractionProvider):
             if isinstance(file_content, bytes)
             else file_content.read()
         )
-        base64_data = base64.b64encode(content_bytes).decode("utf-8")
+        base64_data, mime = prepare_image_payload(content_bytes, "image/jpeg")
 
         field_lines = "\n".join(
             [
@@ -221,7 +246,7 @@ class LiteLLMAiExtractionProvider(IAiExtractionProvider):
                     {
                         "type": "image_url",
                         "image_url": {
-                            "url": f"data:image/jpeg;base64,{base64_data}"
+                            "url": f"data:{mime};base64,{base64_data}"
                         },
                     },
                 ],
