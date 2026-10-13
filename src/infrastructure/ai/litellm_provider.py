@@ -98,9 +98,18 @@ FIELD_DESCRIPTIONS = {
 
 
 class LiteLLMAiExtractionProvider(IAiExtractionProvider):
-    def __init__(self, model_name: str | None = None, api_key: str | None = None):
-        self.model_name = model_name or settings.ai_model_name
+    def __init__(
+        self,
+        model_name: str | None = None,
+        api_key: str | None = None,
+        api_base: str | None = None,
+    ):
+        model = model_name or settings.ai_model_name
+        if settings.ai_provider.lower() == "ollama" and not model.startswith("ollama/"):
+            model = f"ollama/{model}"
+        self.model_name = model
         self.api_key = api_key or settings.ai_api_key
+        self.api_base = api_base or settings.ai_api_base
 
     async def classify_async(
         self, file_content: bytes | BinaryIO, content_type: str
@@ -143,13 +152,18 @@ class LiteLLMAiExtractionProvider(IAiExtractionProvider):
             }
         ]
 
+        kwargs: dict = {
+            "model": self.model_name,
+            "messages": messages,
+            "response_format": {"type": "json_object"},
+        }
+        if self.api_key:
+            kwargs["api_key"] = self.api_key
+        if self.api_base:
+            kwargs["api_base"] = self.api_base
+
         try:
-            response = await litellm.acompletion(
-                model=self.model_name,
-                messages=messages,
-                api_key=self.api_key,
-                response_format={"type": "json_object"},
-            )
+            response = await litellm.acompletion(**kwargs)
 
             text_content = response.choices[0].message.content or "{}"
             parsed = json.loads(text_content)
@@ -210,13 +224,18 @@ class LiteLLMAiExtractionProvider(IAiExtractionProvider):
             }
         ]
 
+        kwargs: dict = {
+            "model": self.model_name,
+            "messages": messages,
+            "response_format": {"type": "json_object"},
+        }
+        if self.api_key:
+            kwargs["api_key"] = self.api_key
+        if self.api_base:
+            kwargs["api_base"] = self.api_base
+
         try:
-            response = await litellm.acompletion(
-                model=self.model_name,
-                messages=messages,
-                api_key=self.api_key,
-                response_format={"type": "json_object"},
-            )
+            response = await litellm.acompletion(**kwargs)
 
             text_content = response.choices[0].message.content or "{}"
             parsed = json.loads(text_content)
