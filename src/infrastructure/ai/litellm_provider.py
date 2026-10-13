@@ -1,7 +1,10 @@
 import base64
 import json
+import logging
 from typing import BinaryIO
 import litellm
+
+logger = logging.getLogger(__name__)
 from src.application.interfaces.ai import (
     ExtractedFieldData,
     ExtractionResult,
@@ -174,7 +177,8 @@ class LiteLLMAiExtractionProvider(IAiExtractionProvider):
                     return doc_type
 
             return DocumentType.UNKNOWN
-        except Exception:
+        except Exception as ex:
+            logger.error(f"Document classification failed: {ex}", exc_info=True)
             return DocumentType.UNKNOWN
 
     async def extract_async(
@@ -259,6 +263,7 @@ class LiteLLMAiExtractionProvider(IAiExtractionProvider):
 
             return ExtractionResult(success=True, fields=extracted_fields)
         except Exception as ex:
+            logger.error(f"Field extraction failed: {ex}", exc_info=True)
             return ExtractionResult(
                 success=False, fields=[], error_message=f"Extraction failed: {str(ex)}"
             )
