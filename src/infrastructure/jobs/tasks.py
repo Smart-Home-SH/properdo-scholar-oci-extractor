@@ -21,7 +21,7 @@ def get_storage():
 
 
 def get_ai_provider():
-    if settings.ai_provider.lower() in ("litellm", "ollama", "gemini"):
+    if settings.ai_provider == "litellm":
         return LiteLLMAiExtractionProvider()
     return StubAiExtractionProvider()
 

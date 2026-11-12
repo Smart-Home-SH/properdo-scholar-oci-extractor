@@ -3,52 +3,49 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    command: uvicorn src.main:app --host 0.0.0.0 --port 5000
+    command: sh -c "alembic upgrade head && uvicorn src.main:app --host 0.0.0.0 --port 5000"
     ports:
-      - "5000:5000"
+      - "8000:5000"
+    env_file:
+      - .env
     environment:
-      - ENVIRONMENT=development
       - DB_HOST=postgres
-      - DB_PORT=5432
-      - DB_USER=postgres
-      - DB_PASS=postgres
-      - DB_NAME=admissions_db
       - REDIS_HOST=redis
-      - REDIS_PORT=6379
-      - STORAGE_PROVIDER=local
-      - AI_PROVIDER=stub
     depends_on:
-      - postgres
-      - redis
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
 
   worker:
     build:
       context: .
       dockerfile: Dockerfile
     command: arq src.infrastructure.jobs.worker.WorkerSettings
+    env_file:
+      - .env
     environment:
-      - ENVIRONMENT=development
       - DB_HOST=postgres
-      - DB_PORT=5432
-      - DB_USER=postgres
-      - DB_PASS=postgres
-      - DB_NAME=admissions_db
       - REDIS_HOST=redis
-      - REDIS_PORT=6379
-      - STORAGE_PROVIDER=local
-      - AI_PROVIDER=stub
     depends_on:
-      - postgres
-      - redis
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_started
 
   postgres:
     image: postgres:16-alpine
     environment:
-      - POSTGRES_USER=postgres
-      - POSTGRES_PASSWORD=postgres
-      - POSTGRES_DB=admissions_db
+      - POSTGRES_USER=${DB_USER:-postgres}
+      - POSTGRES_PASSWORD=${DB_PASS:-postgres}
+      - POSTGRES_DB=${DB_NAME:-admission}
     ports:
       - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER:-postgres} -d ${DB_NAME:-admission}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
 
   redis:
     image: redis:7-alpine

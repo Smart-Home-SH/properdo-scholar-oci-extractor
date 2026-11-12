@@ -15,3 +15,5 @@ storage_uploads/
 
 .env*
 !.env.example
+
+samples/

@@ -132,12 +132,10 @@ class LiteLLMAiExtractionProvider(IAiExtractionProvider):
         api_key: str | None = None,
         api_base: str | None = None,
     ):
-        model = model_name or settings.ai_model_name
-        if settings.ai_provider.lower() == "ollama" and not model.startswith("ollama/"):
-            model = f"ollama/{model}"
-        self.model_name = model
+        self.model_name = model_name or settings.ai_model_name
         self.api_key = api_key or settings.ai_api_key
-        self.api_base = api_base or settings.ai_api_base
+        default_base = "http://localhost:11434" if self.model_name.startswith("ollama") else None
+        self.api_base = api_base or settings.ai_api_base or default_base
 
     async def classify_async(
         self, file_content: bytes | BinaryIO, content_type: str
@@ -197,8 +195,9 @@ class LiteLLMAiExtractionProvider(IAiExtractionProvider):
             parsed = json.loads(text_content)
             type_str = str(parsed.get("type", "")).strip()
 
+            normalized_type = type_str.replace("_", "").lower()
             for doc_type in DocumentType:
-                if doc_type.name.lower() == type_str.lower():
+                if doc_type.name.replace("_", "").lower() == normalized_type:
                     return doc_type
 
             return DocumentType.UNKNOWN
@@ -207,7 +206,10 @@ class LiteLLMAiExtractionProvider(IAiExtractionProvider):
             return DocumentType.UNKNOWN
 
     async def extract_async(
-        self, file_content: bytes | BinaryIO, document_type: DocumentType
+        self,
+        file_content: bytes | BinaryIO,
+        document_type: DocumentType,
+        content_type: str = "image/jpeg",
     ) -> ExtractionResult:
         if document_type not in FIELDS_BY_TYPE:
             return ExtractionResult(
@@ -220,7 +222,7 @@ class LiteLLMAiExtractionProvider(IAiExtractionProvider):
             if isinstance(file_content, bytes)
             else file_content.read()
         )
-        base64_data, mime = prepare_image_payload(content_bytes, "image/jpeg")
+        base64_data, mime = prepare_image_payload(content_bytes, content_type)
 
         field_lines = "\n".join(
             [
@@ -272,7 +274,8 @@ class LiteLLMAiExtractionProvider(IAiExtractionProvider):
             extracted_fields: list[ExtractedFieldData] = []
             for name in field_names:
                 if name in parsed and isinstance(parsed[name], dict):
-                    val = parsed[name].get("value")
+                    raw_val = parsed[name].get("value")
+                    val = str(raw_val) if raw_val is not None else None
                     conf = float(parsed[name].get("confidence", 0.5))
                     extracted_fields.append(
                         ExtractedFieldData(

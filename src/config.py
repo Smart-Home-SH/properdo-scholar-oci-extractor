@@ -40,10 +40,10 @@ class Settings(BaseSettings):
     s3_region: str = "us-east-1"
 
     # AI Provider
-    ai_provider: str = "stub"  # "stub", "litellm", "gemini", "ollama"
+    ai_provider: str = "stub"  # "stub" or "litellm"
     ai_api_key: str | None = None
     ai_model_name: str = "gemini/gemini-3.1-flash-lite"
-    ai_api_base: str | None = "http://localhost:11434"
+    ai_api_base: str | None = None
 
     # JWT Security
     jwt_key: str = "super_secret_dev_key_change_in_production_12345!"

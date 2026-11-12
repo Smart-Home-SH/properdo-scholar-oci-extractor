@@ -33,7 +33,7 @@ class TriggerExtractionUseCase:
             doc.extraction_stage = ExtractionStage.EXTRACTING
             extract_content = await self.storage.download_async(doc.storage_key)
             result = await self.ai_provider.extract_async(
-                extract_content, document_type
+                extract_content, document_type, doc.content_type
             )
 
             if not result.success:

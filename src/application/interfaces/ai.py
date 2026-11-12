@@ -26,6 +26,9 @@ class IAiExtractionProvider(ABC):
 
     @abstractmethod
     async def extract_async(
-        self, file_content: bytes | BinaryIO, document_type: DocumentType
+        self,
+        file_content: bytes | BinaryIO,
+        document_type: DocumentType,
+        content_type: str = "image/jpeg",
     ) -> ExtractionResult:
         pass

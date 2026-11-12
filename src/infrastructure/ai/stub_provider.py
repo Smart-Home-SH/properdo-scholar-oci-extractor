@@ -69,7 +69,10 @@ class StubAiExtractionProvider(IAiExtractionProvider):
         return DocumentType.UNKNOWN
 
     async def extract_async(
-        self, file_content: bytes | BinaryIO, document_type: DocumentType
+        self,
+        file_content: bytes | BinaryIO,
+        document_type: DocumentType,
+        content_type: str = "image/jpeg",
     ) -> ExtractionResult:
         if document_type not in FIELDS_BY_TYPE:
             return ExtractionResult(
