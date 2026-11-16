@@ -192,6 +192,7 @@ class LiteLLMAiExtractionProvider(IAiExtractionProvider):
             response = await litellm.acompletion(**kwargs)
 
             text_content = response.choices[0].message.content or "{}"
+            logger.info(f"LiteLLM classify response ({self.model_name}): {text_content}")
             parsed = json.loads(text_content)
             type_str = str(parsed.get("type", "")).strip()
 
@@ -269,6 +270,7 @@ class LiteLLMAiExtractionProvider(IAiExtractionProvider):
             response = await litellm.acompletion(**kwargs)
 
             text_content = response.choices[0].message.content or "{}"
+            logger.info(f"LiteLLM extract response ({self.model_name}, {document_type.name}): {text_content}")
             parsed = json.loads(text_content)
 
             extracted_fields: list[ExtractedFieldData] = []
