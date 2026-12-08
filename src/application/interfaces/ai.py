@@ -1,13 +1,13 @@
 from abc import ABC, abstractmethod
 from typing import BinaryIO
 from pydantic import BaseModel
-from src.domain.enums import DocumentType
+from src.domain.enums import DocumentType, FieldLegibility
 
 
 class ExtractedFieldData(BaseModel):
     field_name: str
     value: str | None = None
-    confidence_score: float = 0.0
+    legibility: FieldLegibility = FieldLegibility.CLEAR
     source_page: str | None = None
 
 

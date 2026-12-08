@@ -48,7 +48,7 @@ class TriggerExtractionUseCase:
                     source_document_id=doc.id,
                     field_name=field.field_name,
                     normalized_value=field.value,
-                    confidence_score=field.confidence_score,
+                    legibility=field.legibility,
                     source_page=field.source_page,
                 )
                 await self.repository.add_extracted_field_async(extracted_field)

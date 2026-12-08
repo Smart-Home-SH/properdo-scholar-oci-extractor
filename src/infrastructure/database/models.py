@@ -1,6 +1,6 @@
 from datetime import datetime, timezone
 import uuid
-from sqlalchemy import BigInteger, DateTime, Float, ForeignKey, Integer, String, Text
+from sqlalchemy import BigInteger, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, relationship
 
@@ -69,7 +69,7 @@ class ExtractedFieldModel(Base):
     source_document_id: Mapped[uuid.UUID] = mapped_column(PG_UUID(as_uuid=True), ForeignKey("source_documents.id", ondelete="CASCADE"), nullable=False)
     field_name: Mapped[str] = mapped_column(String(255), nullable=False)
     normalized_value: Mapped[str | None] = mapped_column(Text, nullable=True)
-    confidence_score: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    legibility: Mapped[str] = mapped_column(String(20), nullable=False, default="clear")
     source_page: Mapped[str | None] = mapped_column(String(100), nullable=True)
     reviewer_override: Mapped[str | None] = mapped_column(Text, nullable=True)
     reviewed_by: Mapped[str | None] = mapped_column(String(255), nullable=True)

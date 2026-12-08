@@ -8,7 +8,8 @@ from src.application.dto.review import (
 )
 from src.application.interfaces.audit import IAuditService, ReviewAuditEventData
 from src.application.interfaces.repository import IDossierRepository
-from src.domain.enums import ConfidenceLevel, DocumentType
+from src.domain.enums import DocumentType
+from src.domain.validation import validate_dossier_fields
 
 REQUIRED_TYPES = {
     DocumentType.BIRTH_CERTIFICATE,
@@ -42,20 +43,20 @@ class GetPrefillUseCase:
             f for f in REQUIRED_FIELDS if f not in present_field_names
         ]
 
+        validation_results = validate_dossier_fields(fields)
+
         field_responses: list[ExtractedFieldResponse] = []
         for f in fields:
-            conf_level = f.confidence_level
+            validation = validation_results[f.id]
             value = f.reviewer_override if f.reviewer_override is not None else f.normalized_value
-            needs_review = conf_level == ConfidenceLevel.LOW or (
-                f.reviewer_override is None and conf_level == ConfidenceLevel.MEDIUM
-            )
             field_responses.append(
                 ExtractedFieldResponse(
                     field_name=f.field_name,
                     value=value,
-                    confidence_score=f.confidence_score,
-                    confidence_level=conf_level.value,
-                    needs_review=needs_review,
+                    legibility=f.legibility.value,
+                    status=validation.status.value,
+                    needs_review=validation.needs_review,
+                    review_reasons=validation.review_reasons,
                     source_document_id=str(f.source_document_id),
                     reviewer_override=f.reviewer_override,
                 )

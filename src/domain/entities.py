@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from uuid import UUID, uuid4
 from pydantic import BaseModel, Field, ConfigDict
-from src.domain.enums import DocumentType, ProcessingStatus, ExtractionStage, ConfidenceLevel
+from src.domain.enums import DocumentType, ProcessingStatus, ExtractionStage, FieldLegibility
 from src.domain.exceptions import DomainException
 
 REQUIRED_TYPES = {
@@ -54,20 +54,12 @@ class ExtractedFieldEntity(BaseModel):
     source_document_id: UUID
     field_name: str
     normalized_value: str | None = None
-    confidence_score: float = 0.0
+    legibility: FieldLegibility = FieldLegibility.CLEAR
     source_page: str | None = None
     reviewer_override: str | None = None
     reviewed_by: str | None = None
     reviewed_at: datetime | None = None
     extracted_at: datetime = Field(default_factory=utc_now)
-
-    @property
-    def confidence_level(self) -> ConfidenceLevel:
-        if self.confidence_score > 0.8:
-            return ConfidenceLevel.HIGH
-        elif self.confidence_score > 0.5:
-            return ConfidenceLevel.MEDIUM
-        return ConfidenceLevel.LOW
 
 
 class AdmissionDossierEntity(BaseModel):

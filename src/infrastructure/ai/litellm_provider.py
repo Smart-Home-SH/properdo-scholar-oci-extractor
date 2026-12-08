@@ -36,7 +36,20 @@ from src.application.interfaces.ai import (
     IAiExtractionProvider,
 )
 from src.config import settings
-from src.domain.enums import DocumentType
+from src.domain.enums import DocumentType, FieldLegibility
+
+
+def _parse_legibility(raw_value: object, raw_legibility: object) -> FieldLegibility:
+    if raw_value is None or (isinstance(raw_value, str) and not raw_value.strip()):
+        return FieldLegibility.NOT_FOUND
+
+    if isinstance(raw_legibility, str):
+        normalized = raw_legibility.strip().lower()
+        for level in FieldLegibility:
+            if level.value == normalized:
+                return level
+
+    return FieldLegibility.UNCERTAIN
 
 FIELDS_BY_TYPE: dict[DocumentType, list[str]] = {
     DocumentType.BIRTH_CERTIFICATE: [
@@ -53,6 +66,10 @@ FIELDS_BY_TYPE: dict[DocumentType, list[str]] = {
         "mother_birth_year",
     ],
     DocumentType.NATIONAL_ID: [
+        "surname_and_middle_name",
+        "given_name",
+        "date_of_birth",
+        "gender",
         "id_number",
         "issue_date",
         "issuing_authority",
@@ -82,16 +99,11 @@ FIELDS_BY_TYPE: dict[DocumentType, list[str]] = {
         "graduation_year",
         "major",
     ],
-    DocumentType.HIGH_SCHOOL_TRANSCRIPT: [
-        "grade12_average",
-    ],
     DocumentType.COLLEGE_TRANSCRIPT: [
-        "institution_name",
         "total_credits",
         "gpa",
     ],
     DocumentType.UNIVERSITY_TRANSCRIPT: [
-        "institution_name",
         "total_credits",
         "gpa",
     ],
@@ -119,7 +131,6 @@ FIELD_DESCRIPTIONS = {
     "major": "Ngành học đã tốt nghiệp",
     "exam_session": "Khóa thi",
     "exam_council": "Hội đồng thi",
-    "grade12_average": "Điểm trung bình cả năm lớp 12 — scale 0–10",
     "total_credits": "Tổng số tín chỉ toàn khóa",
     "gpa": "Điểm trung bình tốt nghiệp — prefer 4-point scale if both scales present",
 }
@@ -153,7 +164,7 @@ class LiteLLMAiExtractionProvider(IAiExtractionProvider):
         - HighSchoolDiploma    (bằng tốt nghiệp THPT)
         - CollegeDiploma       (bằng tốt nghiệp cao đẳng)
         - UniversityDiploma    (bằng tốt nghiệp đại học)
-        - HighSchoolTranscript (học bạ THPT / bảng điểm lớp 12)
+        - HighSchoolTranscript (học bạ THPT / bảng điểm lớp 10, 11, 12)
         - CollegeTranscript    (bảng điểm cao đẳng)
         - UniversityTranscript (bảng điểm đại học)
         - BirthCertificate     (giấy khai sinh)
@@ -212,12 +223,14 @@ class LiteLLMAiExtractionProvider(IAiExtractionProvider):
         document_type: DocumentType,
         content_type: str = "image/jpeg",
     ) -> ExtractionResult:
-        if document_type not in FIELDS_BY_TYPE:
+        if (
+            document_type != DocumentType.HIGH_SCHOOL_TRANSCRIPT
+            and document_type not in FIELDS_BY_TYPE
+        ):
             return ExtractionResult(
                 success=False, fields=[], error_message="Unsupported document type"
             )
 
-        field_names = FIELDS_BY_TYPE[document_type]
         content_bytes = (
             file_content
             if isinstance(file_content, bytes)
@@ -225,6 +238,10 @@ class LiteLLMAiExtractionProvider(IAiExtractionProvider):
         )
         base64_data, mime = prepare_image_payload(content_bytes, content_type)
 
+        if document_type == DocumentType.HIGH_SCHOOL_TRANSCRIPT:
+            return await self._extract_high_school_transcript_async(base64_data, mime)
+
+        field_names = FIELDS_BY_TYPE[document_type]
         field_lines = "\n".join(
             [
                 f"- {f}: {FIELD_DESCRIPTIONS.get(f, f)}"
@@ -235,10 +252,12 @@ class LiteLLMAiExtractionProvider(IAiExtractionProvider):
         prompt = (
             f"Extract these fields from the Vietnamese {document_type.name} document:\n"
             f"{field_lines}\n\n"
-            "For each field return its value and your confidence (0.0 to 1.0).\n"
-            "If a field cannot be found, set value to null and confidence to 0.0.\n\n"
+            "For each field return its value and visual legibility as one of:\n"
+            '- "clear": text is sharp and unambiguous\n'
+            '- "uncertain": text is blurry, partially obscured, handwritten, or hard to read\n'
+            '- "not_found": field is not present on the document (set value to null)\n\n'
             "Respond ONLY with JSON like:\n"
-            '{"field_name": {"value": "extracted text or null", "confidence": 0.95}, ...}'
+            '{"field_name": {"value": "extracted text or null", "legibility": "clear"}, ...}'
         )
 
         messages = [
@@ -278,22 +297,109 @@ class LiteLLMAiExtractionProvider(IAiExtractionProvider):
                 if name in parsed and isinstance(parsed[name], dict):
                     raw_val = parsed[name].get("value")
                     val = str(raw_val) if raw_val is not None else None
-                    conf = float(parsed[name].get("confidence", 0.5))
+                    legibility = _parse_legibility(raw_val, parsed[name].get("legibility"))
                     extracted_fields.append(
                         ExtractedFieldData(
-                            field_name=name, value=val, confidence_score=conf
+                            field_name=name, value=val, legibility=legibility
                         )
                     )
                 else:
                     extracted_fields.append(
                         ExtractedFieldData(
-                            field_name=name, value=None, confidence_score=0.0
+                            field_name=name,
+                            value=None,
+                            legibility=FieldLegibility.NOT_FOUND,
                         )
                     )
 
             return ExtractionResult(success=True, fields=extracted_fields)
         except Exception as ex:
             logger.error(f"Field extraction failed: {ex}", exc_info=True)
+            return ExtractionResult(
+                success=False, fields=[], error_message=f"Extraction failed: {str(ex)}"
+            )
+
+    async def _extract_high_school_transcript_async(
+        self, base64_data: str, mime: str
+    ) -> ExtractionResult:
+        prompt = (
+            "Extract the full-year average score (Điểm trung bình cả năm, scale 0–10) "
+            "for EVERY subject in grades 10, 11, and 12 present on this Vietnamese "
+            "High School Transcript (Học bạ THPT / Bảng điểm lớp 10, 11, 12).\n"
+            "Use the exact subject names as printed on the transcript.\n"
+            "For each subject entry return its grade (10, 11, or 12), subject name, "
+            "value (or null if missing), and visual legibility as one of:\n"
+            '- "clear": text is sharp and unambiguous\n'
+            '- "uncertain": text is blurry, partially obscured, handwritten, or hard to read\n'
+            '- "not_found": score is missing (set value to null)\n\n'
+            "Respond ONLY with JSON like:\n"
+            '{"subjects": [{"grade": 10, "subject": "Toán", "value": "8.5", "legibility": "clear"}, ...]}'
+        )
+
+        messages = [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": prompt},
+                    {
+                        "type": "image_url",
+                        "image_url": {
+                            "url": f"data:{mime};base64,{base64_data}"
+                        },
+                    },
+                ],
+            }
+        ]
+
+        kwargs: dict = {
+            "model": self.model_name,
+            "messages": messages,
+            "response_format": {"type": "json_object"},
+        }
+        if self.api_key:
+            kwargs["api_key"] = self.api_key
+        if self.api_base:
+            kwargs["api_base"] = self.api_base
+
+        try:
+            response = await litellm.acompletion(**kwargs)
+            text_content = response.choices[0].message.content or "{}"
+            logger.info(
+                f"LiteLLM extract response ({self.model_name}, HIGH_SCHOOL_TRANSCRIPT): {text_content}"
+            )
+            parsed = json.loads(text_content)
+            raw_subjects = parsed.get("subjects", [])
+            if not isinstance(raw_subjects, list):
+                raw_subjects = []
+
+            extracted_fields: list[ExtractedFieldData] = []
+            for item in raw_subjects:
+                if not isinstance(item, dict):
+                    continue
+                try:
+                    grade = int(item.get("grade"))
+                except (TypeError, ValueError):
+                    continue
+                if grade not in (10, 11, 12):
+                    continue
+                subject = str(item.get("subject", "")).strip()
+                if not subject:
+                    continue
+
+                raw_val = item.get("value")
+                val = str(raw_val) if raw_val is not None else None
+                legibility = _parse_legibility(raw_val, item.get("legibility"))
+                extracted_fields.append(
+                    ExtractedFieldData(
+                        field_name=f"grade{grade}_{subject}",
+                        value=val,
+                        legibility=legibility,
+                    )
+                )
+
+            return ExtractionResult(success=True, fields=extracted_fields)
+        except Exception as ex:
+            logger.error(f"High school transcript extraction failed: {ex}", exc_info=True)
             return ExtractionResult(
                 success=False, fields=[], error_message=f"Extraction failed: {str(ex)}"
             )

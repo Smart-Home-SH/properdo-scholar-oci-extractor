@@ -15,9 +15,10 @@ class ConfirmDossierRequest(BaseModel):
 class ExtractedFieldResponse(BaseModel):
     field_name: str
     value: str | None = None
-    confidence_score: float
-    confidence_level: str
+    legibility: str
+    status: str
     needs_review: bool
+    review_reasons: list[str]
     source_document_id: str
     reviewer_override: str | None = None
 

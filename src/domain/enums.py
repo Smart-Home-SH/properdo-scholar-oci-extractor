@@ -32,10 +32,17 @@ class ExtractionStage(IntEnum):
     FAILED = 5
 
 
-class ConfidenceLevel(str, Enum):
-    LOW = "Low"
-    MEDIUM = "Medium"
-    HIGH = "High"
+class FieldLegibility(str, Enum):
+    CLEAR = "clear"
+    UNCERTAIN = "uncertain"
+    NOT_FOUND = "not_found"
+
+
+class FieldReviewStatus(str, Enum):
+    VALID = "valid"
+    NEEDS_REVIEW = "needs_review"
+    MISSING = "missing"
+    OVERRIDDEN = "overridden"
 
 
 class CrmSyncStatus(IntEnum):

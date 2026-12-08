@@ -1,0 +1,45 @@
+Nhóm dữ liệu,Đối tượng áp dụng,Hồ sơ/Tài liệu,Thông tin cần lấy,Ghi chú
+Lý lịch,Tất cả,Giấy khai sinh,Họ và tên đệm,
+Lý lịch,Tất cả,Giấy khai sinh,Tên,
+Lý lịch,Tất cả,Giấy khai sinh,Ngày sinh,dd/mm/yyyy
+Lý lịch,Tất cả,Giấy khai sinh,Nơi sinh,
+Lý lịch,Tất cả,Giấy khai sinh,Giới tính,
+Lý lịch,Tất cả,Giấy khai sinh,Dân tộc,
+Lý lịch,Tất cả,Giấy khai sinh,Tôn giáo,
+Lý lịch,Tất cả,Giấy khai sinh,Họ tên cha,
+Lý lịch,Tất cả,Giấy khai sinh,Năm sinh cha,yyyy
+Lý lịch,Tất cả,Giấy khai sinh,Họ tên mẹ,
+Lý lịch,Tất cả,Giấy khai sinh,Năm sinh mẹ,yyyy
+Căn cước công dân,Tất cả,CCCD,Họ và tên đệm,
+Căn cước công dân,Tất cả,CCCD,Tên,
+Căn cước công dân,Tất cả,CCCD,Ngày sinh,dd/mm/yyyy
+Căn cước công dân,Tất cả,CCCD,Giới tính,
+Căn cước công dân,Tất cả,CCCD,Số CCCD,
+Căn cước công dân,Tất cả,CCCD,Ngày cấp CCCD,dd/mm/yyyy
+Căn cước công dân,Tất cả,CCCD,Nơi cấp CCCD,
+Bằng cấp THPT (Văn bằng 1),Tốt nghiệp THPT,Bằng tốt nghiệp THPT,Tên trường cấp bằng,
+Bằng cấp THPT (Văn bằng 1),Tốt nghiệp THPT,Bằng tốt nghiệp THPT,Số văn bằng,
+Bằng cấp THPT (Văn bằng 1),Tốt nghiệp THPT,Bằng tốt nghiệp THPT,Số vào sổ cấp bằng,
+Bằng cấp THPT (Văn bằng 1),Tốt nghiệp THPT,Bằng tốt nghiệp THPT,Ngày cấp bằng,dd/mm/yyyy
+Bằng cấp THPT (Văn bằng 1),Tốt nghiệp THPT,Bằng tốt nghiệp THPT,Năm tốt nghiệp,yyyy
+Bằng cấp THPT (Văn bằng 1),Tốt nghiệp THPT,Bằng tốt nghiệp THPT,Khóa thi,
+Bằng cấp THPT (Văn bằng 1),Tốt nghiệp THPT,Bằng tốt nghiệp THPT,Hội đồng thi,
+Bằng cấp THPT (Văn bằng 1),Tốt nghiệp THPT,"Học bạ THPT/Bảng điểm lớp 10, 11, 12","Điểm trung bình cả năm của từng môn học ở lớp 10, 11, 12",Tên môn học theo học bạ (bổ sung)
+Bằng cấp Cao đẳng (Liên thông),Tốt nghiệp Cao đẳng,Bằng tốt nghiệp Cao đẳng,Tên trường cấp bằng,
+Bằng cấp Cao đẳng (Liên thông),Tốt nghiệp Cao đẳng,Bằng tốt nghiệp Cao đẳng,Số văn bằng,
+Bằng cấp Cao đẳng (Liên thông),Tốt nghiệp Cao đẳng,Bằng tốt nghiệp Cao đẳng,Số vào sổ cấp bằng,
+Bằng cấp Cao đẳng (Liên thông),Tốt nghiệp Cao đẳng,Bằng tốt nghiệp Cao đẳng,Ngày cấp bằng,dd/mm/yyyy
+Bằng cấp Cao đẳng (Liên thông),Tốt nghiệp Cao đẳng,Bằng tốt nghiệp Cao đẳng,Năm tốt nghiệp,yyyy
+Bằng cấp Cao đẳng (Liên thông),Tốt nghiệp Cao đẳng,Bằng tốt nghiệp Cao đẳng,Ngành học đã tốt nghiệp,
+Bằng cấp Cao đẳng (Liên thông),Tốt nghiệp Cao đẳng,Bảng điểm Cao đẳng,Tổng số tín chỉ toàn khóa,
+Bằng cấp Cao đẳng (Liên thông),Tốt nghiệp Cao đẳng,Bảng điểm Cao đẳng,Điểm trung bình tốt nghiệp,"Tùy từng bảng điểm sẽ ghi điểm trung bình thang điểm 4 hoặc thang điểm 10.
+Trường hợp bảng điểm có cả điểm hệ 4 và điểm hệ 10 thì ưu tiên lấy dữ liệu thang điểm 4"
+Bằng cấp Đại học (Văn bằng 2),Tốt nghiệp Đại học,Bằng tốt nghiệp Đại học,Tên trường cấp bằng,
+Bằng cấp Đại học (Văn bằng 2),Tốt nghiệp Đại học,Bằng tốt nghiệp Đại học,Số văn bằng,
+Bằng cấp Đại học (Văn bằng 2),Tốt nghiệp Đại học,Bằng tốt nghiệp Đại học,Số vào sổ cấp bằng,
+Bằng cấp Đại học (Văn bằng 2),Tốt nghiệp Đại học,Bằng tốt nghiệp Đại học,Ngày cấp bằng,dd/mm/yyyy
+Bằng cấp Đại học (Văn bằng 2),Tốt nghiệp Đại học,Bằng tốt nghiệp Đại học,Năm tốt nghiệp,yyyy
+Bằng cấp Đại học (Văn bằng 2),Tốt nghiệp Đại học,Bằng tốt nghiệp Đại học,Ngành học đã tốt nghiệp,
+Bằng cấp Đại học (Văn bằng 2),Tốt nghiệp Đại học,Bảng điểm Đại học,Tổng số tín chỉ toàn khóa,
+Bằng cấp Đại học (Văn bằng 2),Tốt nghiệp Đại học,Bảng điểm Đại học,Điểm trung bình tốt nghiệp,"Tùy từng bảng điểm sẽ ghi điểm trung bình thang điểm 4 hoặc thang điểm 10.
+Trường hợp bảng điểm có cả điểm hệ 4 và điểm hệ 10 thì ưu tiên lấy dữ liệu thang điểm 4"

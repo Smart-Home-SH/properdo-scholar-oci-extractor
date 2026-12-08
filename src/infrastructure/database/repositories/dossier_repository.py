@@ -9,7 +9,7 @@ from src.domain.entities import (
     ExtractedFieldEntity,
     SourceDocumentEntity,
 )
-from src.domain.enums import CrmSyncStatus, DocumentType, ExtractionStage, ProcessingStatus
+from src.domain.enums import CrmSyncStatus, DocumentType, ExtractionStage, FieldLegibility, ProcessingStatus
 from src.infrastructure.database.models import (
     CrmSyncRecordModel,
     DossierModel,
@@ -155,7 +155,7 @@ class DossierRepository(IDossierRepository):
             source_document_id=field.source_document_id,
             field_name=field.field_name,
             normalized_value=field.normalized_value,
-            confidence_score=field.confidence_score,
+            legibility=field.legibility.value,
             source_page=field.source_page,
             reviewer_override=field.reviewer_override,
             reviewed_by=field.reviewed_by,
@@ -177,7 +177,7 @@ class DossierRepository(IDossierRepository):
                 source_document_id=m.source_document_id,
                 field_name=m.field_name,
                 normalized_value=m.normalized_value,
-                confidence_score=m.confidence_score,
+                legibility=FieldLegibility(m.legibility),
                 source_page=m.source_page,
                 reviewer_override=m.reviewer_override,
                 reviewed_by=m.reviewed_by,
