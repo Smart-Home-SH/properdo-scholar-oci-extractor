@@ -9,7 +9,7 @@ on:
 env:
   IMAGE_NAME: ghcr.io/smart-home-sh/properdo-scholar-oci-extractor
   INFRA_REPOSITORY: Smart-Home-SH/infrastructure
-  INFRA_PATCH_FILE: k8s/overlays/staging/patch-scholar-oci-image.yaml
+  INFRA_PATCH_FILE: k8s/overlays/staging/patch-demowebou-scholar-oci-image.yaml
   PYTHON_VERSION: "3.12"
 
 jobs:
