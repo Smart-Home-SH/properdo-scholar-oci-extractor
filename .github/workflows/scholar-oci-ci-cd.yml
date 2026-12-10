@@ -101,7 +101,7 @@ jobs:
       - name: Promote staging image
         working-directory: infrastructure
         run: |
-          ./scripts/update-image-tag.sh scholar-oci "${{ env.IMAGE_NAME }}:sha-${{ github.sha }}"
+          ./scripts/update-image-tag.sh demowebou-scholar-oci "${{ env.IMAGE_NAME }}:sha-${{ github.sha }}"
           git config user.name github-actions
           git config user.email github-actions@users.noreply.github.com
           git add "${{ env.INFRA_PATCH_FILE }}"
