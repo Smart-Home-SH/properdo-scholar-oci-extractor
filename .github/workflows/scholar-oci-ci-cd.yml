@@ -91,12 +91,21 @@ jobs:
         with:
           python-version: "3.x"
 
+      - name: Generate infrastructure repo token
+        id: infra-token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ secrets.INFRA_APP_ID }}
+          private-key: ${{ secrets.INFRA_APP_PRIVATE_KEY }}
+          owner: Smart-Home-SH
+          repositories: infrastructure
+
       - name: Check out infrastructure repository
         uses: actions/checkout@v4
         with:
           repository: ${{ env.INFRA_REPOSITORY }}
           path: infrastructure
-          token: ${{ secrets.INFRA_REPO_TOKEN }}
+          token: ${{ steps.infra-token.outputs.token }}
 
       - name: Promote staging image
         working-directory: infrastructure
