@@ -34,6 +34,10 @@ def create_app() -> FastAPI:
         allow_headers=["*"],
     )
 
+    @app.get("/healthz", tags=["health"])
+    async def healthz():
+        return {"status": "ok"}
+
     app.include_router(dossiers.router)
     app.include_router(crm_sync.router)
     app.include_router(dev.router)
