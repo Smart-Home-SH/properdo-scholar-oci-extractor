@@ -26,8 +26,8 @@ class Settings(BaseSettings):
             return self.database_url
         return f"postgresql+asyncpg://{self.db_user}:{self.db_pass}@{self.db_host}:{self.db_port}/{self.db_name}"
 
-    # Redis / arq
-    redis_host: str = "localhost"
+    # Redis / arq (leave unset/empty to run tasks in-process in the background)
+    redis_host: str | None = None
     redis_port: int = 6379
 
     # Storage
