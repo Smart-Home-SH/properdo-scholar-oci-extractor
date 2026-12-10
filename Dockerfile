@@ -15,4 +15,5 @@ ENV PATH="/app/.venv/bin:$PATH"
 
 EXPOSE 5454
 
+
 CMD ["sh", "-c", "exec uvicorn src.main:app --host 0.0.0.0 --port ${PORT:-5454}"]
