@@ -1,6 +1,7 @@
 import uuid
 from typing import BinaryIO
 import aioboto3
+from botocore.exceptions import ClientError
 from src.application.interfaces.storage import IFileStorageService
 from src.config import settings
 
@@ -13,7 +14,22 @@ class S3FileStorageService(IFileStorageService):
             region_name=settings.s3_region,
         )
         self.bucket = settings.s3_bucket_name
-        self.endpoint_url = settings.s3_service_url
+        self.region = settings.s3_region
+        self.endpoint_url = settings.s3_service_url.rstrip("/")
+        self.public_url = (settings.s3_public_url or settings.s3_service_url).rstrip("/")
+
+    async def _create_bucket(self, s3) -> None:
+        kwargs: dict = {"Bucket": self.bucket}
+        if self.region and self.region != "us-east-1":
+            kwargs["CreateBucketConfiguration"] = {"LocationConstraint": self.region}
+        try:
+            await s3.create_bucket(**kwargs)
+        except ClientError as exc:
+            if exc.response.get("Error", {}).get("Code") not in (
+                "BucketAlreadyOwnedByYou",
+                "BucketAlreadyExists",
+            ):
+                raise
 
     async def upload_async(
         self, content: bytes | BinaryIO, file_name: str, content_type: str
@@ -22,12 +38,19 @@ class S3FileStorageService(IFileStorageService):
         content_bytes = content if isinstance(content, bytes) else content.read()
 
         async with self.session.client("s3", endpoint_url=self.endpoint_url) as s3:
-            await s3.put_object(
-                Bucket=self.bucket,
-                Key=key,
-                Body=content_bytes,
-                ContentType=content_type,
-            )
+            put_kwargs = {
+                "Bucket": self.bucket,
+                "Key": key,
+                "Body": content_bytes,
+                "ContentType": content_type,
+            }
+            try:
+                await s3.put_object(**put_kwargs)
+            except ClientError as exc:
+                if exc.response.get("Error", {}).get("Code") not in ("NoSuchBucket", "404"):
+                    raise
+                await self._create_bucket(s3)
+                await s3.put_object(**put_kwargs)
 
         return key
 
@@ -38,4 +61,4 @@ class S3FileStorageService(IFileStorageService):
                 return await stream.read()
 
     def get_public_url(self, storage_key: str) -> str | None:
-        return f"{self.endpoint_url}/{self.bucket}/{storage_key}"
+        return f"{self.public_url}/{self.bucket}/{storage_key}"

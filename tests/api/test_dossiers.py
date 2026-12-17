@@ -126,3 +126,21 @@ async def test_prefill_returns_validation_status_without_confidence_score(async_
         "invalid_date_format",
         "uncertain_legibility",
     }
+
+
+@pytest.mark.asyncio
+async def test_docs_toggle_via_swagger_enable_setting(monkeypatch):
+    from httpx import ASGITransport, AsyncClient
+    from src.api import app as app_module
+
+    monkeypatch.setattr(app_module.settings, "swagger_enable", False)
+    disabled_app = app_module.create_app()
+    async with AsyncClient(transport=ASGITransport(app=disabled_app), base_url="http://test") as client:
+        assert (await client.get("/docs")).status_code == 404
+        assert (await client.get("/redoc")).status_code == 404
+        assert (await client.get("/openapi.json")).status_code == 404
+
+    monkeypatch.setattr(app_module.settings, "swagger_enable", True)
+    enabled_app = app_module.create_app()
+    async with AsyncClient(transport=ASGITransport(app=enabled_app), base_url="http://test") as client:
+        assert (await client.get("/docs")).status_code == 200

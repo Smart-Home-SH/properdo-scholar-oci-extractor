@@ -5,6 +5,7 @@ class Settings(BaseSettings):
     app_name: str = "Admissions Document Extractor"
     environment: str = "development"
     debug: bool = True
+    swagger_enable: bool = True
 
     # Database
     db_host: str = "localhost"
@@ -36,7 +37,8 @@ class Settings(BaseSettings):
     s3_bucket_name: str = "admissions-dossiers"
     s3_access_key: str = "test"
     s3_secret_key: str = "test"
-    s3_service_url: str = "http://localhost:4566"
+    s3_service_url: str = "http://localhost:8333"
+    s3_public_url: str | None = None
     s3_region: str = "us-east-1"
 
     # AI Provider

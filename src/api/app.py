@@ -22,8 +22,9 @@ def create_app() -> FastAPI:
         version="0.1.0",
         description="Admissions Document Extraction and Processing Service (Python Port)",
         lifespan=lifespan,
-        docs_url="/docs",
-        redoc_url="/redoc",
+        docs_url="/docs" if settings.swagger_enable else None,
+        redoc_url="/redoc" if settings.swagger_enable else None,
+        openapi_url="/openapi.json" if settings.swagger_enable else None,
     )
 
     app.add_middleware(

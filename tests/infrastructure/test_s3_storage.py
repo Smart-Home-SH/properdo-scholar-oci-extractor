@@ -1,0 +1,91 @@
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+from botocore.exceptions import ClientError
+
+from src.infrastructure.storage import s3_storage as s3_storage_module
+from src.infrastructure.storage.s3_storage import S3FileStorageService
+
+
+def _make_service(monkeypatch, service_url="http://seaweedfs:8333/", public_url=None, region="us-east-1"):
+    monkeypatch.setattr(s3_storage_module.settings, "s3_service_url", service_url)
+    monkeypatch.setattr(s3_storage_module.settings, "s3_public_url", public_url)
+    monkeypatch.setattr(s3_storage_module.settings, "s3_bucket_name", "admissions-dossiers")
+    monkeypatch.setattr(s3_storage_module.settings, "s3_region", region)
+    return S3FileStorageService()
+
+
+def _mock_s3_client(service, s3_client):
+    ctx = AsyncMock()
+    ctx.__aenter__.return_value = s3_client
+    ctx.__aexit__.return_value = None
+    service.session.client = MagicMock(return_value=ctx)
+
+
+def test_get_public_url_uses_public_url_override_and_strips_slash(monkeypatch):
+    service_with_override = _make_service(
+        monkeypatch,
+        service_url="http://seaweedfs:8333/",
+        public_url="http://localhost:8333/",
+    )
+    assert (
+        service_with_override.get_public_url("documents/doc.pdf")
+        == "http://localhost:8333/admissions-dossiers/documents/doc.pdf"
+    )
+
+    service_without_override = _make_service(
+        monkeypatch,
+        service_url="http://localhost:8333/",
+        public_url=None,
+    )
+    assert (
+        service_without_override.get_public_url("documents/doc.pdf")
+        == "http://localhost:8333/admissions-dossiers/documents/doc.pdf"
+    )
+
+
+@pytest.mark.asyncio
+async def test_upload_succeeds_without_creating_bucket(monkeypatch):
+    service = _make_service(monkeypatch)
+    s3_client = AsyncMock()
+    _mock_s3_client(service, s3_client)
+
+    key = await service.upload_async(b"hello", "cccd.png", "image/png")
+
+    assert key.startswith("documents/")
+    assert key.endswith("_cccd.png")
+    s3_client.put_object.assert_awaited_once()
+    s3_client.create_bucket.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_upload_auto_creates_bucket_on_no_such_bucket(monkeypatch):
+    service = _make_service(monkeypatch)
+    s3_client = AsyncMock()
+    s3_client.put_object.side_effect = [
+        ClientError({"Error": {"Code": "NoSuchBucket", "Message": "Not found"}}, "PutObject"),
+        {},
+    ]
+    _mock_s3_client(service, s3_client)
+
+    key = await service.upload_async(b"hello", "cccd.png", "image/png")
+
+    assert key.endswith("_cccd.png")
+    s3_client.create_bucket.assert_awaited_once_with(Bucket="admissions-dossiers")
+    assert s3_client.put_object.await_count == 2
+
+
+@pytest.mark.asyncio
+async def test_upload_reraises_other_client_errors(monkeypatch):
+    service = _make_service(monkeypatch)
+    s3_client = AsyncMock()
+    s3_client.put_object.side_effect = ClientError(
+        {"Error": {"Code": "AccessDenied", "Message": "Forbidden"}},
+        "PutObject",
+    )
+    _mock_s3_client(service, s3_client)
+
+    with pytest.raises(ClientError):
+        await service.upload_async(b"hello", "cccd.png", "image/png")
+
+    s3_client.create_bucket.assert_not_awaited()

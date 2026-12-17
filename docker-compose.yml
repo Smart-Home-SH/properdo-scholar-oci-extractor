@@ -11,11 +11,16 @@ services:
     environment:
       - DB_HOST=postgres
       - REDIS_HOST=redis
+      - STORAGE_PROVIDER=s3
+      - S3_SERVICE_URL=http://seaweedfs:8333
+      - S3_PUBLIC_URL=http://localhost:8333
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_started
+      seaweedfs:
+        condition: service_healthy
 
   worker:
     build:
@@ -27,11 +32,16 @@ services:
     environment:
       - DB_HOST=postgres
       - REDIS_HOST=redis
+      - STORAGE_PROVIDER=s3
+      - S3_SERVICE_URL=http://seaweedfs:8333
+      - S3_PUBLIC_URL=http://localhost:8333
     depends_on:
       postgres:
         condition: service_healthy
       redis:
         condition: service_started
+      seaweedfs:
+        condition: service_healthy
 
   postgres:
     image: postgres:16-alpine
@@ -51,3 +61,20 @@ services:
     image: redis:7-alpine
     ports:
       - "6379:6379"
+
+  seaweedfs:
+    image: chrislusf/seaweedfs:latest
+    command: "server -s3 -s3.port=8333 -filer -dir=/data -ip=seaweedfs -ip.bind=0.0.0.0"
+    ports:
+      - "8333:8333"
+      - "8888:8888"
+    volumes:
+      - seaweedfs_data:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8333/ >/dev/null 2>&1"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  seaweedfs_data:
