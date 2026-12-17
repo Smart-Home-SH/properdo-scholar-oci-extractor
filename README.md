@@ -11,7 +11,7 @@ Admissions Document Extraction and Processing Service for extracting structured 
 - **Database**: PostgreSQL with [SQLAlchemy 2.0 (AsyncIO)](https://www.sqlalchemy.org/) & [Alembic](https://alembic.sqlalchemy.org/) migrations
 - **Queue / Background Worker**: Redis & [`arq`](https://github.com/samuelcolvin/arq)
 - **AI Extraction**: LiteLLM / Google Gemini / Ollama / Stub provider
-- **Storage**: Local filesystem or AWS S3 (via `aioboto3`)
+- **Storage**: Local filesystem or S3-compatible object storage (Cloudflare R2, AWS S3, SeaweedFS via `aioboto3`)
 - **Containerization**: Docker & Docker Compose
 
 ---
@@ -76,17 +76,17 @@ API Documentation will be available at:
 
 #### Option B: Docker Compose
 
-Start all services (API, Worker, PostgreSQL, Redis):
+Start all services (API, Worker, PostgreSQL, Redis, SeaweedFS S3 on `:8333` / Filer UI on `:8888`):
 
 ```bash
-docker-compose up --build
+docker compose up --build
 ```
 
 ---
 
 ## 🚀 Production Deployment (AlmaLinux 9.8 VPS)
 
-Production runs via `docker-compose.prod.yml` with Caddy (auto HTTPS), private FastAPI + arq worker, PostgreSQL, Redis, and SeaweedFS (S3 auth enabled). Only ports `80` and `443` are exposed.
+Production runs via `docker-compose.prod.yml` with Caddy (auto HTTPS), private FastAPI + arq worker, PostgreSQL, Redis, and your choice of S3 storage (Cloudflare R2, AWS S3, or optional self-hosted SeaweedFS via `--profile seaweedfs`). Only ports `80` and `443` are exposed.
 
 ### Step 1: VPS Baseline & Security (AlmaLinux 9.8)
 
@@ -156,12 +156,11 @@ cd scholar-oci-extractor
 
 ### Step 4: Configure Production Secrets
 
-Create `.env` and `seaweedfs/s3.json` (both are gitignored; SELinux `:ro,Z` bind labels are already configured in `docker-compose.prod.yml`):
+Create `.env` (gitignored):
 
 ```bash
 cp .env.example .env
-cp seaweedfs/s3.json.example seaweedfs/s3.json
-chmod 600 .env seaweedfs/s3.json
+chmod 600 .env
 ```
 
 Generate strong secrets (`openssl rand -hex 32`) and update `.env`:
@@ -181,8 +180,14 @@ DB_NAME=admission
 
 STORAGE_PROVIDER=s3
 S3_BUCKET_NAME=admissions-dossiers
-S3_ACCESS_KEY=<strong-s3-access-key>
-S3_SECRET_KEY=<strong-s3-secret-key>
+S3_ACCESS_KEY=<s3-access-key>
+S3_SECRET_KEY=<s3-secret-key>
+# Pick one S3 supplier:
+#   Cloudflare R2: S3_SERVICE_URL=https://<ACCOUNT_ID>.r2.cloudflarestorage.com, S3_REGION=auto
+#   AWS S3:        S3_SERVICE_URL= (empty), S3_REGION=ap-southeast-1
+#   SeaweedFS:     S3_SERVICE_URL=http://seaweedfs:8333, S3_REGION=us-east-1
+S3_SERVICE_URL=https://<ACCOUNT_ID>.r2.cloudflarestorage.com
+S3_REGION=auto
 S3_PUBLIC_URL=
 
 AI_PROVIDER=litellm
@@ -193,16 +198,30 @@ JWT_KEY=<openssl-rand-hex-32-secret>
 AUTH_API_KEY=<openssl-rand-hex-32-api-key>
 ```
 
-Keep `S3_PUBLIC_URL=` empty so document downloads stream privately through FastAPI (`require_staff_only` JWT) instead of redirecting to SeaweedFS.
+Keep `S3_PUBLIC_URL=` empty so document downloads stream privately through FastAPI (`require_staff_only` JWT) instead of redirecting directly to S3/R2.
 
-Update `seaweedfs/s3.json` so `accessKey` and `secretKey` match `S3_ACCESS_KEY` and `S3_SECRET_KEY` in `.env`.
+> **If using self-hosted SeaweedFS** (optional `--profile seaweedfs` instead of R2/AWS S3), also create `seaweedfs/s3.json` matching `S3_ACCESS_KEY` and `S3_SECRET_KEY` (SELinux `:ro,Z` labels are already configured in `docker-compose.prod.yml`):
+> ```bash
+> cp seaweedfs/s3.json.example seaweedfs/s3.json
+> chmod 600 seaweedfs/s3.json
+> ```
 
 ### Step 5: Build, Migrate & Start
+
+For **Cloudflare R2 / AWS S3** (default):
 
 ```bash
 docker compose -f docker-compose.prod.yml build
 docker compose -f docker-compose.prod.yml run --rm api alembic upgrade head
 docker compose -f docker-compose.prod.yml up -d
+```
+
+For **self-hosted SeaweedFS**:
+
+```bash
+docker compose -f docker-compose.prod.yml --profile seaweedfs build
+docker compose -f docker-compose.prod.yml --profile seaweedfs run --rm api alembic upgrade head
+docker compose -f docker-compose.prod.yml --profile seaweedfs up -d
 ```
 
 ### Step 6: Verify Deployment
@@ -227,7 +246,7 @@ curl -fsS -X POST https://api.example.com/api/v1/auth/token \
 
 ### Step 7: Updating & Backups
 
-- **Deploy updates**:
+- **Deploy updates** (add `--profile seaweedfs` if using self-hosted SeaweedFS):
   ```bash
   git pull
   docker compose -f docker-compose.prod.yml build
@@ -240,7 +259,7 @@ curl -fsS -X POST https://api.example.com/api/v1/auth/token \
   docker compose -f docker-compose.prod.yml exec -T postgres \
     pg_dump -U postgres admission | gzip > ~/backups/db_$(date +%F).sql.gz
   ```
-  Sync `~/backups` and the `seaweedfs_data` Docker volume off-VPS (e.g. via `restic` or `rclone`).
+  Sync `~/backups` off-VPS (and the `seaweedfs_data` Docker volume if using `--profile seaweedfs`), e.g. via `restic` or `rclone`.
 - **AlmaLinux `firewalld` note**: If you ever run a full `sudo systemctl restart firewalld`, follow with `sudo systemctl restart docker` so Docker recreates its NAT chains.
 
 ---
@@ -280,5 +299,5 @@ scholar-oci-extractor/
 Run unit and integration tests with `pytest`:
 
 ```bash
-uv run pytest
+uv run --extra dev pytest
 ```

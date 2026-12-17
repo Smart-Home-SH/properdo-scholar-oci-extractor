@@ -93,3 +93,38 @@ async def test_upload_reraises_other_client_errors(monkeypatch):
         await service.upload_async(b"hello", "cccd.png", "image/png")
 
     s3_client.create_bucket.assert_not_awaited()
+
+
+@pytest.mark.asyncio
+async def test_r2_and_aws_s3_client_config_and_region(monkeypatch):
+    aws_service = _make_service(
+        monkeypatch,
+        service_url="",
+        public_url=None,
+        region="ap-southeast-1",
+    )
+    assert aws_service.endpoint_url is None
+    aws_client = AsyncMock()
+    _mock_s3_client(aws_service, aws_client)
+    await aws_service.upload_async(b"hello", "doc.pdf", "application/pdf")
+
+    call_kwargs = aws_service.session.client.call_args.kwargs
+    assert call_kwargs["endpoint_url"] is None
+    assert call_kwargs["config"].request_checksum_calculation == "when_required"
+    assert call_kwargs["config"].response_checksum_validation == "when_required"
+
+    r2_service = _make_service(
+        monkeypatch,
+        service_url="https://acc123.r2.cloudflarestorage.com/",
+        public_url=None,
+        region="auto",
+    )
+    r2_client = AsyncMock()
+    r2_client.put_object.side_effect = [
+        ClientError({"Error": {"Code": "NoSuchBucket", "Message": "Not found"}}, "PutObject"),
+        {},
+    ]
+    _mock_s3_client(r2_service, r2_client)
+
+    await r2_service.upload_async(b"hello", "doc.pdf", "application/pdf")
+    r2_client.create_bucket.assert_awaited_once_with(Bucket="admissions-dossiers")

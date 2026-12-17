@@ -38,7 +38,7 @@ class Settings(BaseSettings):
     s3_bucket_name: str = "admissions-dossiers"
     s3_access_key: str = "test"
     s3_secret_key: str = "test"
-    s3_service_url: str = "http://localhost:8333"
+    s3_service_url: str | None = "http://localhost:8333"
     s3_public_url: str | None = None
     s3_region: str = "us-east-1"
 
