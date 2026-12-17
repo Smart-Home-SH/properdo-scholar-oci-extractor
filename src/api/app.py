@@ -1,7 +1,7 @@
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from src.api.routers import crm_sync, dev, dossiers
+from src.api.routers import auth, crm_sync, dossiers
 from src.config import settings
 from src.infrastructure.database.db import init_db
 
@@ -59,7 +59,7 @@ def create_app() -> FastAPI:
 
     app.include_router(dossiers.router)
     app.include_router(crm_sync.router)
-    app.include_router(dev.router)
+    app.include_router(auth.router)
 
     return app
 

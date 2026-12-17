@@ -3,11 +3,12 @@ from src.api.security import create_dev_jwt_token
 
 
 @pytest.mark.asyncio
-async def test_dev_token_endpoint(async_client):
-    res = await async_client.get("/dev/token?role=staff")
+async def test_auth_token_endpoint_in_dev(async_client):
+    res = await async_client.post("/api/v1/auth/token", json={"role": "staff"})
     assert res.status_code == 200
-    token = res.json().get("token")
-    assert token is not None
+    body = res.json()
+    assert body.get("token") is not None
+    assert body.get("token_type") == "bearer"
 
 
 @pytest.mark.asyncio
@@ -186,3 +187,48 @@ async def test_cors_origins_restricted_in_production(monkeypatch):
             },
         )
         assert "access-control-allow-origin" not in blocked_res.headers
+
+
+@pytest.mark.asyncio
+async def test_auth_token_api_key_enforcement(async_client, monkeypatch):
+    from src.api.routers import auth as auth_module
+
+    monkeypatch.setattr(auth_module.settings, "environment", "production")
+    monkeypatch.setattr(auth_module.settings, "debug", False)
+    monkeypatch.setattr(auth_module.settings, "auth_api_key", None)
+
+    unconfigured = await async_client.post("/api/v1/auth/token", json={"role": "staff"})
+    assert unconfigured.status_code == 503
+
+    monkeypatch.setattr(auth_module.settings, "auth_api_key", "prod-secret")
+
+    missing = await async_client.post("/api/v1/auth/token", json={"role": "staff"})
+    assert missing.status_code == 401
+
+    wrong = await async_client.post(
+        "/api/v1/auth/token",
+        json={"role": "staff"},
+        headers={"X-API-Key": "wrong-key"},
+    )
+    assert wrong.status_code == 401
+
+    valid = await async_client.post(
+        "/api/v1/auth/token",
+        json={"role": "staff"},
+        headers={"X-API-Key": "prod-secret"},
+    )
+    assert valid.status_code == 200
+    token = valid.json()["token"]
+
+    dossiers_res = await async_client.get(
+        "/api/v1/admissions/dossiers",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert dossiers_res.status_code == 200
+
+    invalid_role = await async_client.post(
+        "/api/v1/auth/token",
+        json={"role": "admin"},
+        headers={"X-API-Key": "prod-secret"},
+    )
+    assert invalid_role.status_code == 422

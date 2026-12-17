@@ -190,6 +190,7 @@ AI_API_KEY=<your-ai-api-key>
 AI_MODEL_NAME=gemini/gemini-2.5-flash
 
 JWT_KEY=<openssl-rand-hex-32-secret>
+AUTH_API_KEY=<openssl-rand-hex-32-api-key>
 ```
 
 Keep `S3_PUBLIC_URL=` empty so document downloads stream privately through FastAPI (`require_staff_only` JWT) instead of redirecting to SeaweedFS.
@@ -211,9 +212,17 @@ docker compose -f docker-compose.prod.yml ps
 curl -fsS https://api.example.com/healthz
 # Expected: {"status":"ok"}
 
-# Verify dev/docs routes are disabled in production (both should return 404)
+# Verify Swagger docs are disabled in production (should return 404)
 curl -o /dev/null -w "%{http_code}\n" https://api.example.com/docs
-curl -o /dev/null -w "%{http_code}\n" https://api.example.com/dev/token
+
+# Verify token endpoint rejects unauthenticated requests (should return 401)
+curl -o /dev/null -w "%{http_code}\n" -X POST https://api.example.com/api/v1/auth/token
+
+# Issue a staff JWT using X-API-Key
+curl -fsS -X POST https://api.example.com/api/v1/auth/token \
+  -H "X-API-Key: <AUTH_API_KEY>" \
+  -H "Content-Type: application/json" \
+  -d '{"role":"staff"}'
 ```
 
 ### Step 7: Updating & Backups
@@ -245,7 +254,7 @@ scholar-oci-extractor/
 │   │   ├── app.py
 │   │   ├── dependencies.py
 │   │   ├── security.py
-│   │   └── routers/          # API endpoints (dossiers, crm_sync, dev)
+│   │   └── routers/          # API endpoints (dossiers, crm_sync, auth)
 │   ├── application/          # Application services and use cases
 │   ├── domain/               # Domain models and business logic
 │   ├── infrastructure/       # DB models, S3/storage, AI clients, worker jobs

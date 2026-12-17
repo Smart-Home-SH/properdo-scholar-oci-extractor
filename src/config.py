@@ -53,6 +53,7 @@ class Settings(BaseSettings):
     jwt_issuer: str = "AdmissionsService"
     jwt_audience: str = "AdmissionsClients"
     jwt_algorithm: str = "HS256"
+    auth_api_key: str | None = None
 
     model_config = SettingsConfigDict(
         env_file=".env",

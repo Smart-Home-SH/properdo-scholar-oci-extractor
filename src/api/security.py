@@ -14,19 +14,29 @@ class UserTokenPayload(BaseModel):
     role: str
 
 
-def create_dev_jwt_token(role: str = "staff") -> str:
+def create_jwt_token(
+    role: str = "staff",
+    user_id: str | None = None,
+    email: str | None = None,
+) -> str:
     now = datetime.now(timezone.utc)
+    resolved_user_id = user_id or f"user-{role}"
+    resolved_email = email or f"{resolved_user_id}@localhost"
     payload = {
         "iss": settings.jwt_issuer,
         "aud": settings.jwt_audience,
-        "sub": f"dev-{role}",
-        "nameidentifier": f"dev-{role}",
-        "email": f"dev-{role}@localhost",
+        "sub": resolved_user_id,
+        "nameidentifier": resolved_user_id,
+        "email": resolved_email,
         "role": role,
         "iat": now,
         "exp": now + timedelta(hours=8),
     }
     return jwt.encode(payload, settings.jwt_key, algorithm=settings.jwt_algorithm)
+
+
+def create_dev_jwt_token(role: str = "staff") -> str:
+    return create_jwt_token(role=role, user_id=f"dev-{role}", email=f"dev-{role}@localhost")
 
 
 def get_current_user(
