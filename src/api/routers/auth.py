@@ -1,5 +1,4 @@
 import hmac
-from typing import Literal
 from fastapi import APIRouter, Body, Header, HTTPException, status
 from pydantic import BaseModel
 from src.api.security import create_jwt_token
@@ -9,7 +8,6 @@ router = APIRouter(prefix="/api/v1/auth", tags=["Auth"])
 
 
 class TokenRequest(BaseModel):
-    role: Literal["student", "staff", "internal"] = "staff"
     user_id: str | None = None
     email: str | None = None
 
@@ -36,7 +34,6 @@ async def issue_token(
         )
 
     token = create_jwt_token(
-        role=request.role,
         user_id=request.user_id,
         email=request.email,
     )

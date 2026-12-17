@@ -198,7 +198,7 @@ JWT_KEY=<openssl-rand-hex-32-secret>
 AUTH_API_KEY=<openssl-rand-hex-32-api-key>
 ```
 
-Keep `S3_PUBLIC_URL=` empty so document downloads stream privately through FastAPI (`require_staff_only` JWT) instead of redirecting directly to S3/R2.
+Keep `S3_PUBLIC_URL=` empty so document downloads stream privately through FastAPI (JWT auth) instead of redirecting directly to S3/R2.
 
 > **If using self-hosted SeaweedFS** (optional `--profile seaweedfs` instead of R2/AWS S3), also create `seaweedfs/s3.json` matching `S3_ACCESS_KEY` and `S3_SECRET_KEY` (SELinux `:ro,Z` labels are already configured in `docker-compose.prod.yml`):
 > ```bash
@@ -237,11 +237,11 @@ curl -o /dev/null -w "%{http_code}\n" https://api.example.com/docs
 # Verify token endpoint rejects unauthenticated requests (should return 401)
 curl -o /dev/null -w "%{http_code}\n" -X POST https://api.example.com/api/v1/auth/token
 
-# Issue a staff JWT using X-API-Key
+# Issue a JWT using X-API-Key
 curl -fsS -X POST https://api.example.com/api/v1/auth/token \
   -H "X-API-Key: <AUTH_API_KEY>" \
   -H "Content-Type: application/json" \
-  -d '{"role":"staff"}'
+  -d '{"user_id":"api-client"}'
 ```
 
 ### Step 7: Updating & Backups

@@ -1,10 +1,10 @@
 import pytest
-from src.api.security import create_dev_jwt_token
+from src.api.security import create_jwt_token
 
 
 @pytest.mark.asyncio
 async def test_auth_token_endpoint_in_dev(async_client):
-    res = await async_client.post("/api/v1/auth/token", json={"role": "staff"})
+    res = await async_client.post("/api/v1/auth/token", json={"user_id": "user-1"})
     assert res.status_code == 200
     body = res.json()
     assert body.get("token") is not None
@@ -19,11 +19,8 @@ async def test_unauthorized_endpoints(async_client):
 
 @pytest.mark.asyncio
 async def test_dossier_upload_and_lifecycle(async_client):
-    student_token = create_dev_jwt_token(role="student")
-    staff_token = create_dev_jwt_token(role="staff")
-
-    headers_student = {"Authorization": f"Bearer {student_token}"}
-    headers_staff = {"Authorization": f"Bearer {staff_token}"}
+    token = create_jwt_token(user_id="user-1")
+    headers = {"Authorization": f"Bearer {token}"}
 
     # Upload files
     files = [
@@ -35,7 +32,7 @@ async def test_dossier_upload_and_lifecycle(async_client):
     res = await async_client.post(
         "/api/v1/admissions/dossiers/uploads",
         files=files,
-        headers=headers_student,
+        headers=headers,
     )
     assert res.status_code == 200, res.text
     data = res.json()
@@ -45,16 +42,16 @@ async def test_dossier_upload_and_lifecycle(async_client):
     # Get prefill
     prefill_res = await async_client.get(
         f"/api/v1/admissions/dossiers/{dossier_id}/prefill",
-        headers=headers_student,
+        headers=headers,
     )
     assert prefill_res.status_code == 200
     prefill_data = prefill_res.json()
     assert prefill_data["status"] in ("UPLOADED", "AI_PROCESSED")
 
-    # List dossiers (staff only)
+    # List dossiers
     list_res = await async_client.get(
         "/api/v1/admissions/dossiers",
-        headers=headers_staff,
+        headers=headers,
     )
     assert list_res.status_code == 200
     dossiers_list = list_res.json()
@@ -105,7 +102,7 @@ async def test_prefill_returns_validation_status_without_confidence_score(async_
     )
     await repo.save_changes_async()
 
-    token = create_dev_jwt_token(role="student")
+    token = create_jwt_token(user_id="student-1")
     res = await async_client.get(
         f"/api/v1/admissions/dossiers/{dossier.id}/prefill",
         headers={"Authorization": f"Bearer {token}"},
@@ -197,24 +194,24 @@ async def test_auth_token_api_key_enforcement(async_client, monkeypatch):
     monkeypatch.setattr(auth_module.settings, "debug", False)
     monkeypatch.setattr(auth_module.settings, "auth_api_key", None)
 
-    unconfigured = await async_client.post("/api/v1/auth/token", json={"role": "staff"})
+    unconfigured = await async_client.post("/api/v1/auth/token", json={})
     assert unconfigured.status_code == 503
 
     monkeypatch.setattr(auth_module.settings, "auth_api_key", "prod-secret")
 
-    missing = await async_client.post("/api/v1/auth/token", json={"role": "staff"})
+    missing = await async_client.post("/api/v1/auth/token", json={})
     assert missing.status_code == 401
 
     wrong = await async_client.post(
         "/api/v1/auth/token",
-        json={"role": "staff"},
+        json={},
         headers={"X-API-Key": "wrong-key"},
     )
     assert wrong.status_code == 401
 
     valid = await async_client.post(
         "/api/v1/auth/token",
-        json={"role": "staff"},
+        json={"user_id": "api-client"},
         headers={"X-API-Key": "prod-secret"},
     )
     assert valid.status_code == 200
@@ -225,10 +222,3 @@ async def test_auth_token_api_key_enforcement(async_client, monkeypatch):
         headers={"Authorization": f"Bearer {token}"},
     )
     assert dossiers_res.status_code == 200
-
-    invalid_role = await async_client.post(
-        "/api/v1/auth/token",
-        json={"role": "admin"},
-        headers={"X-API-Key": "prod-secret"},
-    )
-    assert invalid_role.status_code == 422

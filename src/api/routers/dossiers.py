@@ -4,7 +4,7 @@ from fastapi.responses import RedirectResponse, StreamingResponse
 import io
 
 from src.api.dependencies import get_repository, get_storage_service
-from src.api.security import UserTokenPayload, require_staff_only, require_student_or_staff
+from src.api.security import UserTokenPayload, get_current_user
 from src.application.dto.intake import DossierUploadResponse, FileUploadInput
 from src.application.dto.review import ConfirmDossierRequest, DossierSummaryResponse, PrefillResponse
 from src.application.use_cases.intake_use_cases import UploadDossierUseCase
@@ -20,7 +20,7 @@ router = APIRouter(prefix="/api/v1/admissions/dossiers", tags=["Dossiers"])
 @router.post("/uploads", response_model=DossierUploadResponse)
 async def upload_dossier(
     files: list[UploadFile] = File(...),
-    user: UserTokenPayload = Depends(require_student_or_staff),
+    user: UserTokenPayload = Depends(get_current_user),
     repository: DossierRepository = Depends(get_repository),
     storage=Depends(get_storage_service),
 ):
@@ -46,7 +46,7 @@ async def upload_dossier(
 @router.post("/{dossier_id}/extract", status_code=status.HTTP_202_ACCEPTED)
 async def trigger_extraction(
     dossier_id: UUID,
-    user: UserTokenPayload = Depends(require_staff_only),
+    user: UserTokenPayload = Depends(get_current_user),
     repository: DossierRepository = Depends(get_repository),
 ):
     await enqueue_extraction_job(dossier_id, session=repository.session)
@@ -56,7 +56,7 @@ async def trigger_extraction(
 @router.get("/{dossier_id}/prefill", response_model=PrefillResponse)
 async def get_prefill(
     dossier_id: UUID,
-    user: UserTokenPayload = Depends(require_student_or_staff),
+    user: UserTokenPayload = Depends(get_current_user),
     repository: DossierRepository = Depends(get_repository),
 ):
     use_case = GetPrefillUseCase(repository)
@@ -70,7 +70,7 @@ async def get_prefill(
 async def confirm_dossier(
     dossier_id: UUID,
     request: ConfirmDossierRequest,
-    user: UserTokenPayload = Depends(require_student_or_staff),
+    user: UserTokenPayload = Depends(get_current_user),
     repository: DossierRepository = Depends(get_repository),
     audit_service: AuditService = Depends(get_audit_service),
 ):
@@ -87,7 +87,7 @@ async def confirm_dossier(
 
 @router.get("", response_model=list[DossierSummaryResponse])
 async def list_dossiers(
-    user: UserTokenPayload = Depends(require_staff_only),
+    user: UserTokenPayload = Depends(get_current_user),
     repository: DossierRepository = Depends(get_repository),
 ):
     use_case = ListDossiersUseCase(repository)
@@ -98,7 +98,7 @@ async def list_dossiers(
 async def serve_document(
     dossier_id: UUID,
     document_id: UUID,
-    user: UserTokenPayload = Depends(require_staff_only),
+    user: UserTokenPayload = Depends(get_current_user),
     repository: DossierRepository = Depends(get_repository),
     storage=Depends(get_storage_service),
 ):
