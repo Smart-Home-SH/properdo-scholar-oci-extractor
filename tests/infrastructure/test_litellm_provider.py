@@ -89,3 +89,35 @@ def test_transcript_fields_match_csv():
 
     assert FIELDS_BY_TYPE[DocumentType.COLLEGE_TRANSCRIPT] == ["total_credits", "gpa"]
     assert FIELDS_BY_TYPE[DocumentType.UNIVERSITY_TRANSCRIPT] == ["total_credits", "gpa"]
+
+
+@pytest.mark.asyncio
+async def test_multipage_pdf_renders_and_sends_all_pages():
+    import io
+    from PIL import Image
+    from src.infrastructure.ai.litellm_provider import prepare_image_payloads
+
+    buf = io.BytesIO()
+    pages = [Image.new("RGB", (60, 60), color=c) for c in ("red", "green", "blue")]
+    pages[0].save(buf, format="PDF", save_all=True, append_images=pages[1:])
+    pdf_bytes = buf.getvalue()
+
+    rendered = prepare_image_payloads(pdf_bytes, "application/pdf")
+    assert len(rendered) == 3
+
+    payload = {"subjects": [{"grade": 12, "subject": "Toán", "value": "9.0", "legibility": "clear"}]}
+    mock_response = SimpleNamespace(
+        choices=[SimpleNamespace(message=SimpleNamespace(content=json.dumps(payload)))]
+    )
+
+    provider = LiteLLMAiExtractionProvider(model_name="gemini/gemini-2.5-flash", api_key="test")
+    mock_acompletion = AsyncMock(return_value=mock_response)
+    with patch("litellm.acompletion", new=mock_acompletion):
+        result = await provider.extract_async(
+            pdf_bytes, DocumentType.HIGH_SCHOOL_TRANSCRIPT, "application/pdf"
+        )
+
+    assert result.success is True
+    content_blocks = mock_acompletion.call_args.kwargs["messages"][0]["content"]
+    image_blocks = [b for b in content_blocks if b["type"] == "image_url"]
+    assert len(image_blocks) == 3

@@ -8,28 +8,48 @@ import litellm
 logger = logging.getLogger(__name__)
 
 
-def prepare_image_payload(content_bytes: bytes, content_type: str) -> tuple[str, str]:
+MAX_PDF_PAGES = 5
+
+
+def prepare_image_payloads(
+    content_bytes: bytes, content_type: str, max_pages: int = MAX_PDF_PAGES
+) -> list[tuple[str, str]]:
     """
-    Ensures document bytes are converted to a clean base64 image (JPEG/PNG)
-    and returns (base64_str, mime_type) where mime_type is always image/*.
-    Renders PDF page 1 using pypdfium2 if a PDF is provided.
+    Converts document bytes to clean base64 image tuples (base64_str, mime_type).
+    Renders up to `max_pages` PDF pages using pypdfium2 if a PDF is provided.
     """
     if content_type == "application/pdf" or content_bytes.startswith(b"%PDF-"):
         try:
             import pypdfium2 as pdfium
+
             pdf = pdfium.PdfDocument(content_bytes)
-            if len(pdf) > 0:
-                pil_image = pdf[0].render(scale=1.5).to_pil()
-                buf = io.BytesIO()
-                pil_image.save(buf, format="JPEG")
-                b64 = base64.b64encode(buf.getvalue()).decode("utf-8")
-                return b64, "image/jpeg"
+            page_count = min(len(pdf), max_pages)
+            if page_count > 0:
+                images: list[tuple[str, str]] = []
+                for idx in range(page_count):
+                    pil_image = pdf[idx].render(scale=1.5).to_pil()
+                    buf = io.BytesIO()
+                    pil_image.save(buf, format="JPEG")
+                    b64 = base64.b64encode(buf.getvalue()).decode("utf-8")
+                    images.append((b64, "image/jpeg"))
+                return images
         except Exception as e:
             logger.warning(f"Could not render PDF via pypdfium2: {e}")
 
     mime = content_type if content_type.startswith("image/") else "image/jpeg"
     b64 = base64.b64encode(content_bytes).decode("utf-8")
-    return b64, mime
+    return [(b64, mime)]
+
+
+def prepare_image_payload(content_bytes: bytes, content_type: str) -> tuple[str, str]:
+    return prepare_image_payloads(content_bytes, content_type, max_pages=1)[0]
+
+
+def _image_url_blocks(images: list[tuple[str, str]]) -> list[dict]:
+    return [
+        {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}}
+        for b64, mime in images
+    ]
 from src.application.interfaces.ai import (
     ExtractedFieldData,
     ExtractionResult,
@@ -156,7 +176,7 @@ class LiteLLMAiExtractionProvider(IAiExtractionProvider):
             if isinstance(file_content, bytes)
             else file_content.read()
         )
-        base64_data, mime = prepare_image_payload(content_bytes, content_type)
+        images = prepare_image_payloads(content_bytes, content_type, max_pages=2)
 
         prompt = """
         You are classifying Vietnamese university admission documents.
@@ -179,12 +199,7 @@ class LiteLLMAiExtractionProvider(IAiExtractionProvider):
                 "role": "user",
                 "content": [
                     {"type": "text", "text": prompt},
-                    {
-                        "type": "image_url",
-                        "image_url": {
-                            "url": f"data:{mime};base64,{base64_data}"
-                        },
-                    },
+                    *_image_url_blocks(images),
                 ],
             }
         ]
@@ -236,10 +251,10 @@ class LiteLLMAiExtractionProvider(IAiExtractionProvider):
             if isinstance(file_content, bytes)
             else file_content.read()
         )
-        base64_data, mime = prepare_image_payload(content_bytes, content_type)
+        images = prepare_image_payloads(content_bytes, content_type)
 
         if document_type == DocumentType.HIGH_SCHOOL_TRANSCRIPT:
-            return await self._extract_high_school_transcript_async(base64_data, mime)
+            return await self._extract_high_school_transcript_async(images)
 
         field_names = FIELDS_BY_TYPE[document_type]
         field_lines = "\n".join(
@@ -265,12 +280,7 @@ class LiteLLMAiExtractionProvider(IAiExtractionProvider):
                 "role": "user",
                 "content": [
                     {"type": "text", "text": prompt},
-                    {
-                        "type": "image_url",
-                        "image_url": {
-                            "url": f"data:{mime};base64,{base64_data}"
-                        },
-                    },
+                    *_image_url_blocks(images),
                 ],
             }
         ]
@@ -320,7 +330,7 @@ class LiteLLMAiExtractionProvider(IAiExtractionProvider):
             )
 
     async def _extract_high_school_transcript_async(
-        self, base64_data: str, mime: str
+        self, images: list[tuple[str, str]]
     ) -> ExtractionResult:
         prompt = (
             "Extract the full-year average score (Điểm trung bình cả năm, scale 0–10) "
@@ -341,12 +351,7 @@ class LiteLLMAiExtractionProvider(IAiExtractionProvider):
                 "role": "user",
                 "content": [
                     {"type": "text", "text": prompt},
-                    {
-                        "type": "image_url",
-                        "image_url": {
-                            "url": f"data:{mime};base64,{base64_data}"
-                        },
-                    },
+                    *_image_url_blocks(images),
                 ],
             }
         ]
