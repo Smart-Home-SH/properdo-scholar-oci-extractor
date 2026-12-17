@@ -222,3 +222,79 @@ async def test_auth_token_api_key_enforcement(async_client, monkeypatch):
         headers={"Authorization": f"Bearer {token}"},
     )
     assert dossiers_res.status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_confirm_persists_field_overrides(async_client, test_session, monkeypatch):
+    from unittest.mock import AsyncMock
+    from src.domain.entities import AdmissionDossierEntity, ExtractedFieldEntity, SourceDocumentEntity
+    from src.domain.enums import DocumentType, FieldLegibility, ProcessingStatus
+    from src.infrastructure.database.repositories.dossier_repository import DossierRepository
+
+    monkeypatch.setattr("src.api.routers.dossiers.enqueue_crm_sync_job", AsyncMock())
+
+    repo = DossierRepository(test_session)
+    dossier = AdmissionDossierEntity(
+        student_id="student-1",
+        student_email="student-1@test.com",
+        status=ProcessingStatus.AI_PROCESSED,
+    )
+    birth_doc = SourceDocumentEntity(
+        dossier_id=dossier.id,
+        document_type=DocumentType.BIRTH_CERTIFICATE,
+        storage_key="gks.pdf",
+        original_file_name="gks.pdf",
+        content_type="application/pdf",
+        file_size_bytes=100,
+    )
+    dossier.add_document(birth_doc)
+    dossier.add_document(
+        SourceDocumentEntity(
+            dossier_id=dossier.id,
+            document_type=DocumentType.NATIONAL_ID,
+            storage_key="cccd.png",
+            original_file_name="cccd.png",
+            content_type="image/png",
+            file_size_bytes=100,
+        )
+    )
+    dossier.add_document(
+        SourceDocumentEntity(
+            dossier_id=dossier.id,
+            document_type=DocumentType.HIGH_SCHOOL_DIPLOMA,
+            storage_key="diploma.pdf",
+            original_file_name="diploma.pdf",
+            content_type="application/pdf",
+            file_size_bytes=100,
+        )
+    )
+    await repo.add_async(dossier)
+    await repo.add_extracted_field_async(
+        ExtractedFieldEntity(
+            dossier_id=dossier.id,
+            source_document_id=birth_doc.id,
+            field_name="given_name",
+            normalized_value="OLD",
+            legibility=FieldLegibility.CLEAR,
+        )
+    )
+    await repo.save_changes_async()
+
+    token = create_jwt_token(user_id="reviewer-1")
+    headers = {"Authorization": f"Bearer {token}"}
+
+    confirm_res = await async_client.post(
+        f"/api/v1/admissions/dossiers/{dossier.id}/confirm",
+        json={"overrides": [{"field_name": "given_name", "new_value": "NEW"}]},
+        headers=headers,
+    )
+    assert confirm_res.status_code == 200, confirm_res.text
+
+    prefill_res = await async_client.get(
+        f"/api/v1/admissions/dossiers/{dossier.id}/prefill",
+        headers=headers,
+    )
+    assert prefill_res.status_code == 200
+    fields = {f["field_name"]: f for f in prefill_res.json()["fields"]}
+    assert fields["given_name"]["value"] == "NEW"
+    assert fields["given_name"]["reviewer_override"] == "NEW"

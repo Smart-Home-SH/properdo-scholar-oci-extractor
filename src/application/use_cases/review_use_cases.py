@@ -99,6 +99,7 @@ class ConfirmDossierUseCase:
             field.reviewer_override = override.new_value
             field.reviewed_by = actor_id
             field.reviewed_at = datetime.now(timezone.utc)
+            await self.repository.update_extracted_field_async(field)
 
             await self.audit_service.record_review_event_async(
                 ReviewAuditEventData(

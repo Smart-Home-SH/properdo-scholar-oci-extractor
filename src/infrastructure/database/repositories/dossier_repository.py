@@ -1,5 +1,5 @@
 from uuid import UUID
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from src.application.interfaces.repository import CrmSyncRecordEntity, IDossierRepository
@@ -186,6 +186,18 @@ class DossierRepository(IDossierRepository):
             )
             for m in models
         ]
+
+    async def update_extracted_field_async(self, field: ExtractedFieldEntity) -> None:
+        stmt = (
+            update(ExtractedFieldModel)
+            .where(ExtractedFieldModel.id == field.id)
+            .values(
+                reviewer_override=field.reviewer_override,
+                reviewed_by=field.reviewed_by,
+                reviewed_at=field.reviewed_at,
+            )
+        )
+        await self.session.execute(stmt)
 
     async def add_crm_sync_record_async(self, record: CrmSyncRecordEntity) -> None:
         model = CrmSyncRecordModel(
