@@ -38,6 +38,7 @@ class SyncDossierUseCase:
         sync_record.crm_record_id = result.crm_record_id
         sync_record.error_message = result.error_message
         sync_record.completed_at = datetime.now(timezone.utc)
+        await self.repository.update_crm_sync_record_async(sync_record)
         await self.repository.save_changes_async()
 
         if not result.success:

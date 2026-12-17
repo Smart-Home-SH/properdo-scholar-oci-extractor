@@ -298,3 +298,38 @@ async def test_confirm_persists_field_overrides(async_client, test_session, monk
     fields = {f["field_name"]: f for f in prefill_res.json()["fields"]}
     assert fields["given_name"]["value"] == "NEW"
     assert fields["given_name"]["reviewer_override"] == "NEW"
+
+
+@pytest.mark.asyncio
+async def test_crm_sync_persists_success_and_is_idempotent(test_session):
+    from unittest.mock import AsyncMock
+    from src.application.dto.crm import CrmSyncResult
+    from src.application.use_cases.crm_sync_use_cases import SyncDossierUseCase
+    from src.domain.entities import AdmissionDossierEntity
+    from src.domain.enums import CrmSyncStatus, ProcessingStatus
+    from src.infrastructure.database.repositories.dossier_repository import DossierRepository
+
+    repo = DossierRepository(test_session)
+    dossier = AdmissionDossierEntity(
+        student_id="student-1",
+        student_email="student-1@test.com",
+        status=ProcessingStatus.SUBMITTED,
+    )
+    await repo.add_async(dossier)
+    await repo.save_changes_async()
+
+    crm_adapter = AsyncMock()
+    crm_adapter.sync_dossier_async.return_value = CrmSyncResult(
+        success=True, crm_record_id="CRM-1"
+    )
+
+    use_case = SyncDossierUseCase(repo, crm_adapter)
+    await use_case.execute(dossier.id)
+    await use_case.execute(dossier.id)
+
+    latest = await repo.get_latest_crm_sync_async(dossier.id)
+    assert latest is not None
+    assert latest.status == CrmSyncStatus.SUCCESS
+    assert latest.crm_record_id == "CRM-1"
+    assert latest.completed_at is not None
+    crm_adapter.sync_dossier_async.assert_awaited_once()

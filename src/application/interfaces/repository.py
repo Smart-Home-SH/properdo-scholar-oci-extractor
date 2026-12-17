@@ -65,5 +65,9 @@ class IDossierRepository(ABC):
         pass
 
     @abstractmethod
+    async def update_crm_sync_record_async(self, record: CrmSyncRecordEntity) -> None:
+        pass
+
+    @abstractmethod
     async def save_changes_async(self) -> None:
         pass

@@ -237,6 +237,19 @@ class DossierRepository(IDossierRepository):
             completed_at=model.completed_at,
         )
 
+    async def update_crm_sync_record_async(self, record: CrmSyncRecordEntity) -> None:
+        stmt = (
+            update(CrmSyncRecordModel)
+            .where(CrmSyncRecordModel.id == record.id)
+            .values(
+                status=record.status.value,
+                crm_record_id=record.crm_record_id,
+                error_message=record.error_message,
+                completed_at=record.completed_at,
+            )
+        )
+        await self.session.execute(stmt)
+
     async def save_changes_async(self) -> None:
         await self.session.commit()
 
