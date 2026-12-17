@@ -1,7 +1,8 @@
+import asyncio
 import os
+from pathlib import Path
 import uuid
 from typing import BinaryIO
-import aiofiles
 from src.application.interfaces.storage import IFileStorageService
 
 
@@ -25,8 +26,7 @@ class LocalFileStorageService(IFileStorageService):
 
         content_bytes = content if isinstance(content, bytes) else content.read()
 
-        async with aiofiles.open(file_path, "wb") as f:
-            await f.write(content_bytes)
+        await asyncio.to_thread(Path(file_path).write_bytes, content_bytes)
 
         return key
 
@@ -35,8 +35,7 @@ class LocalFileStorageService(IFileStorageService):
         if not os.path.exists(file_path):
             raise FileNotFoundError(f"Storage key '{storage_key}' not found locally")
 
-        async with aiofiles.open(file_path, "rb") as f:
-            return await f.read()
+        return await asyncio.to_thread(Path(file_path).read_bytes)
 
     def get_public_url(self, storage_key: str) -> str | None:
         return None

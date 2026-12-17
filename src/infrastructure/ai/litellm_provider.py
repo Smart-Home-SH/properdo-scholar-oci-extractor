@@ -41,10 +41,6 @@ def prepare_image_payloads(
     return [(b64, mime)]
 
 
-def prepare_image_payload(content_bytes: bytes, content_type: str) -> tuple[str, str]:
-    return prepare_image_payloads(content_bytes, content_type, max_pages=1)[0]
-
-
 def _image_url_blocks(images: list[tuple[str, str]]) -> list[dict]:
     return [
         {"type": "image_url", "image_url": {"url": f"data:{mime};base64,{b64}"}}
@@ -168,6 +164,33 @@ class LiteLLMAiExtractionProvider(IAiExtractionProvider):
         default_base = "http://localhost:11434" if self.model_name.startswith("ollama") else None
         self.api_base = api_base or settings.ai_api_base or default_base
 
+    async def _call_vision_json(
+        self, prompt: str, images: list[tuple[str, str]], label: str
+    ) -> dict:
+        messages = [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "text", "text": prompt},
+                    *_image_url_blocks(images),
+                ],
+            }
+        ]
+        kwargs: dict = {
+            "model": self.model_name,
+            "messages": messages,
+            "response_format": {"type": "json_object"},
+        }
+        if self.api_key:
+            kwargs["api_key"] = self.api_key
+        if self.api_base:
+            kwargs["api_base"] = self.api_base
+
+        response = await litellm.acompletion(**kwargs)
+        text_content = response.choices[0].message.content or "{}"
+        logger.info(f"LiteLLM {label} response ({self.model_name}): {text_content}")
+        return json.loads(text_content)
+
     async def classify_async(
         self, file_content: bytes | BinaryIO, content_type: str
     ) -> DocumentType:
@@ -194,32 +217,8 @@ class LiteLLMAiExtractionProvider(IAiExtractionProvider):
         Respond ONLY with JSON: {"type": "TypeName"}
         """
 
-        messages = [
-            {
-                "role": "user",
-                "content": [
-                    {"type": "text", "text": prompt},
-                    *_image_url_blocks(images),
-                ],
-            }
-        ]
-
-        kwargs: dict = {
-            "model": self.model_name,
-            "messages": messages,
-            "response_format": {"type": "json_object"},
-        }
-        if self.api_key:
-            kwargs["api_key"] = self.api_key
-        if self.api_base:
-            kwargs["api_base"] = self.api_base
-
         try:
-            response = await litellm.acompletion(**kwargs)
-
-            text_content = response.choices[0].message.content or "{}"
-            logger.info(f"LiteLLM classify response ({self.model_name}): {text_content}")
-            parsed = json.loads(text_content)
+            parsed = await self._call_vision_json(prompt, images, "classify")
             type_str = str(parsed.get("type", "")).strip()
 
             normalized_type = type_str.replace("_", "").lower()
@@ -275,32 +274,10 @@ class LiteLLMAiExtractionProvider(IAiExtractionProvider):
             '{"field_name": {"value": "extracted text or null", "legibility": "clear"}, ...}'
         )
 
-        messages = [
-            {
-                "role": "user",
-                "content": [
-                    {"type": "text", "text": prompt},
-                    *_image_url_blocks(images),
-                ],
-            }
-        ]
-
-        kwargs: dict = {
-            "model": self.model_name,
-            "messages": messages,
-            "response_format": {"type": "json_object"},
-        }
-        if self.api_key:
-            kwargs["api_key"] = self.api_key
-        if self.api_base:
-            kwargs["api_base"] = self.api_base
-
         try:
-            response = await litellm.acompletion(**kwargs)
-
-            text_content = response.choices[0].message.content or "{}"
-            logger.info(f"LiteLLM extract response ({self.model_name}, {document_type.name}): {text_content}")
-            parsed = json.loads(text_content)
+            parsed = await self._call_vision_json(
+                prompt, images, f"extract ({document_type.name})"
+            )
 
             extracted_fields: list[ExtractedFieldData] = []
             for name in field_names:
@@ -346,33 +323,10 @@ class LiteLLMAiExtractionProvider(IAiExtractionProvider):
             '{"subjects": [{"grade": 10, "subject": "Toán", "value": "8.5", "legibility": "clear"}, ...]}'
         )
 
-        messages = [
-            {
-                "role": "user",
-                "content": [
-                    {"type": "text", "text": prompt},
-                    *_image_url_blocks(images),
-                ],
-            }
-        ]
-
-        kwargs: dict = {
-            "model": self.model_name,
-            "messages": messages,
-            "response_format": {"type": "json_object"},
-        }
-        if self.api_key:
-            kwargs["api_key"] = self.api_key
-        if self.api_base:
-            kwargs["api_base"] = self.api_base
-
         try:
-            response = await litellm.acompletion(**kwargs)
-            text_content = response.choices[0].message.content or "{}"
-            logger.info(
-                f"LiteLLM extract response ({self.model_name}, HIGH_SCHOOL_TRANSCRIPT): {text_content}"
+            parsed = await self._call_vision_json(
+                prompt, images, "extract (HIGH_SCHOOL_TRANSCRIPT)"
             )
-            parsed = json.loads(text_content)
             raw_subjects = parsed.get("subjects", [])
             if not isinstance(raw_subjects, list):
                 raw_subjects = []

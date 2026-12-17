@@ -73,5 +73,17 @@ class IDossierRepository(ABC):
         pass
 
     @abstractmethod
+    async def add_review_audit_event_async(
+        self,
+        dossier_id: UUID,
+        actor_id: str,
+        action: str,
+        field_name: str,
+        old_value: str | None,
+        new_value: str | None,
+    ) -> None:
+        pass
+
+    @abstractmethod
     async def save_changes_async(self) -> None:
         pass

@@ -11,8 +11,6 @@ from src.application.use_cases.intake_use_cases import UploadDossierUseCase
 from src.application.use_cases.review_use_cases import ConfirmDossierUseCase, GetPrefillUseCase, ListDossiersUseCase
 from src.infrastructure.database.repositories.dossier_repository import DossierRepository
 from src.infrastructure.jobs.tasks import enqueue_crm_sync_job, enqueue_extraction_job
-from src.infrastructure.audit.audit_service import AuditService
-from src.api.dependencies import get_audit_service, get_storage_service
 
 router = APIRouter(prefix="/api/v1/admissions/dossiers", tags=["Dossiers"])
 
@@ -72,9 +70,8 @@ async def confirm_dossier(
     request: ConfirmDossierRequest,
     user: UserTokenPayload = Depends(get_current_user),
     repository: DossierRepository = Depends(get_repository),
-    audit_service: AuditService = Depends(get_audit_service),
 ):
-    use_case = ConfirmDossierUseCase(repository, audit_service)
+    use_case = ConfirmDossierUseCase(repository)
     try:
         await use_case.execute(dossier_id, user.user_id, request)
         await enqueue_crm_sync_job(dossier_id, session=repository.session)

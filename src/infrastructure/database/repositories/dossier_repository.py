@@ -14,6 +14,7 @@ from src.infrastructure.database.models import (
     CrmSyncRecordModel,
     DossierModel,
     ExtractedFieldModel,
+    ReviewAuditEventModel,
     SourceDocumentModel,
     StatusTransitionModel,
 )
@@ -204,6 +205,26 @@ class DossierRepository(IDossierRepository):
             delete(ExtractedFieldModel).where(ExtractedFieldModel.dossier_id == dossier_id)
         )
 
+    async def add_review_audit_event_async(
+        self,
+        dossier_id: UUID,
+        actor_id: str,
+        action: str,
+        field_name: str,
+        old_value: str | None,
+        new_value: str | None,
+    ) -> None:
+        self.session.add(
+            ReviewAuditEventModel(
+                dossier_id=dossier_id,
+                actor_id=actor_id,
+                action=action,
+                field_name=field_name,
+                old_value=old_value,
+                new_value=new_value,
+            )
+        )
+
     async def add_crm_sync_record_async(self, record: CrmSyncRecordEntity) -> None:
         model = CrmSyncRecordModel(
             id=record.id,
@@ -258,6 +279,26 @@ class DossierRepository(IDossierRepository):
     async def delete_fields_by_dossier_id_async(self, dossier_id: UUID) -> None:
         await self.session.execute(
             delete(ExtractedFieldModel).where(ExtractedFieldModel.dossier_id == dossier_id)
+        )
+
+    async def add_review_audit_event_async(
+        self,
+        dossier_id: UUID,
+        actor_id: str,
+        action: str,
+        field_name: str,
+        old_value: str | None,
+        new_value: str | None,
+    ) -> None:
+        self.session.add(
+            ReviewAuditEventModel(
+                dossier_id=dossier_id,
+                actor_id=actor_id,
+                action=action,
+                field_name=field_name,
+                old_value=old_value,
+                new_value=new_value,
+            )
         )
 
     async def save_changes_async(self) -> None:

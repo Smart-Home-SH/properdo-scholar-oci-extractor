@@ -299,6 +299,19 @@ async def test_confirm_persists_field_overrides(async_client, test_session, monk
     assert fields["given_name"]["value"] == "NEW"
     assert fields["given_name"]["reviewer_override"] == "NEW"
 
+    from sqlalchemy import select
+    from src.infrastructure.database.models import ReviewAuditEventModel
+
+    audit_rows = (
+        await test_session.execute(
+            select(ReviewAuditEventModel).where(ReviewAuditEventModel.dossier_id == dossier.id)
+        )
+    ).scalars().all()
+    assert len(audit_rows) == 1
+    assert audit_rows[0].field_name == "given_name"
+    assert audit_rows[0].old_value == "OLD"
+    assert audit_rows[0].new_value == "NEW"
+
 
 @pytest.mark.asyncio
 async def test_crm_sync_persists_success_and_is_idempotent(test_session):

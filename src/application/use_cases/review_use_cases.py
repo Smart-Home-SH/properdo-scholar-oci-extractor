@@ -6,7 +6,6 @@ from src.application.dto.review import (
     ExtractedFieldResponse,
     PrefillResponse,
 )
-from src.application.interfaces.audit import IAuditService, ReviewAuditEventData
 from src.application.interfaces.repository import IDossierRepository
 from src.domain.enums import DocumentType
 from src.domain.validation import validate_dossier_fields
@@ -72,9 +71,8 @@ class GetPrefillUseCase:
 
 
 class ConfirmDossierUseCase:
-    def __init__(self, repository: IDossierRepository, audit_service: IAuditService):
+    def __init__(self, repository: IDossierRepository):
         self.repository = repository
-        self.audit_service = audit_service
 
     async def execute(
         self, dossier_id: UUID, actor_id: str, request: ConfirmDossierRequest
@@ -101,15 +99,13 @@ class ConfirmDossierUseCase:
             field.reviewed_at = datetime.now(timezone.utc)
             await self.repository.update_extracted_field_async(field)
 
-            await self.audit_service.record_review_event_async(
-                ReviewAuditEventData(
-                    dossier_id=dossier.id,
-                    actor_id=actor_id,
-                    action="FieldOverride",
-                    field_name=override.field_name,
-                    old_value=old_val,
-                    new_value=override.new_value,
-                )
+            await self.repository.add_review_audit_event_async(
+                dossier_id=dossier.id,
+                actor_id=actor_id,
+                action="FieldOverride",
+                field_name=override.field_name,
+                old_value=old_val,
+                new_value=override.new_value,
             )
 
         dossier.confirm(actor_id)

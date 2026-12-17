@@ -3,7 +3,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from src.config import settings
 from src.infrastructure.ai.litellm_provider import LiteLLMAiExtractionProvider
 from src.infrastructure.ai.stub_provider import StubAiExtractionProvider
-from src.infrastructure.audit.audit_service import AuditService
 from src.infrastructure.crm.stub_crm import StubCrmAdapter
 from src.infrastructure.database.db import get_db_session
 from src.infrastructure.database.repositories.dossier_repository import DossierRepository
@@ -13,10 +12,6 @@ from src.infrastructure.storage.s3_storage import S3FileStorageService
 
 def get_repository(session: AsyncSession = Depends(get_db_session)) -> DossierRepository:
     return DossierRepository(session)
-
-
-def get_audit_service(session: AsyncSession = Depends(get_db_session)) -> AuditService:
-    return AuditService(session)
 
 
 def get_storage_service():
