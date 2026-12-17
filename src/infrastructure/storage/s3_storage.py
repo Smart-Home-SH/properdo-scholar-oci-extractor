@@ -1,3 +1,4 @@
+import os
 import uuid
 from typing import BinaryIO
 import aioboto3
@@ -41,7 +42,8 @@ class S3FileStorageService(IFileStorageService):
     async def upload_async(
         self, content: bytes | BinaryIO, file_name: str, content_type: str
     ) -> str:
-        key = f"documents/{uuid.uuid4()}_{file_name}"
+        safe_name = os.path.basename(file_name) or "file"
+        key = f"documents/{uuid.uuid4()}_{safe_name}"
         content_bytes = content if isinstance(content, bytes) else content.read()
 
         async with self.session.client(

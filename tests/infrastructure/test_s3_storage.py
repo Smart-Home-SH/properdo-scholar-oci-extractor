@@ -128,3 +128,26 @@ async def test_r2_and_aws_s3_client_config_and_region(monkeypatch):
 
     await r2_service.upload_async(b"hello", "doc.pdf", "application/pdf")
     r2_client.create_bucket.assert_awaited_once_with(Bucket="admissions-dossiers")
+
+
+@pytest.mark.asyncio
+async def test_storage_sanitizes_traversal_filenames(monkeypatch, tmp_path):
+    from src.infrastructure.storage.local_storage import LocalFileStorageService
+
+    s3_service = _make_service(monkeypatch)
+    s3_client = AsyncMock()
+    _mock_s3_client(s3_service, s3_client)
+
+    s3_key = await s3_service.upload_async(b"data", "../../etc/passwd", "text/plain")
+    assert s3_key.startswith("documents/")
+    assert s3_key.endswith("_passwd")
+    assert ".." not in s3_key
+
+    local_service = LocalFileStorageService(str(tmp_path))
+    local_key = await local_service.upload_async(b"data", "../../etc/passwd", "text/plain")
+    assert local_key.endswith("_passwd")
+    assert ".." not in local_key
+    assert (tmp_path / local_key).read_bytes() == b"data"
+
+    with pytest.raises(ValueError):
+        await local_service.download_async("../outside")
