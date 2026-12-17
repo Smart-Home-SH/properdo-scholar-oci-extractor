@@ -3,7 +3,7 @@ from src.application.interfaces.ai import IAiExtractionProvider
 from src.application.interfaces.repository import IDossierRepository
 from src.application.interfaces.storage import IFileStorageService
 from src.domain.entities import ExtractedFieldEntity
-from src.domain.enums import ExtractionStage
+from src.domain.enums import ExtractionStage, ProcessingStatus
 
 
 class TriggerExtractionUseCase:
@@ -22,18 +22,19 @@ class TriggerExtractionUseCase:
         if dossier is None:
             raise KeyError(f"Dossier {dossier_id} not found")
 
+        await self.repository.delete_fields_by_dossier_id_async(dossier.id)
+
         for doc in dossier.documents:
             doc.extraction_stage = ExtractionStage.CLASSIFYING
-            classify_content = await self.storage.download_async(doc.storage_key)
+            file_bytes = await self.storage.download_async(doc.storage_key)
             document_type = await self.ai_provider.classify_async(
-                classify_content, doc.content_type
+                file_bytes, doc.content_type
             )
             doc.document_type = document_type
 
             doc.extraction_stage = ExtractionStage.EXTRACTING
-            extract_content = await self.storage.download_async(doc.storage_key)
             result = await self.ai_provider.extract_async(
-                extract_content, document_type, doc.content_type
+                file_bytes, document_type, doc.content_type
             )
 
             if not result.success:
@@ -55,6 +56,7 @@ class TriggerExtractionUseCase:
 
             doc.extraction_stage = ExtractionStage.COMPLETE
 
-        dossier.mark_ai_processed()
+        if dossier.status == ProcessingStatus.UPLOADED:
+            dossier.mark_ai_processed()
         await self.repository.update_async(dossier)
         await self.repository.save_changes_async()

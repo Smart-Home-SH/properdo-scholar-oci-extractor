@@ -333,3 +333,59 @@ async def test_crm_sync_persists_success_and_is_idempotent(test_session):
     assert latest.crm_record_id == "CRM-1"
     assert latest.completed_at is not None
     crm_adapter.sync_dossier_async.assert_awaited_once()
+
+
+@pytest.mark.asyncio
+async def test_reextraction_downloads_once_and_replaces_fields(test_session):
+    from unittest.mock import AsyncMock
+    from src.application.interfaces.ai import ExtractedFieldData, ExtractionResult
+    from src.application.use_cases.extraction_use_cases import TriggerExtractionUseCase
+    from src.domain.entities import AdmissionDossierEntity, SourceDocumentEntity
+    from src.domain.enums import DocumentType, FieldLegibility, ProcessingStatus
+    from src.infrastructure.database.repositories.dossier_repository import DossierRepository
+
+    repo = DossierRepository(test_session)
+    dossier = AdmissionDossierEntity(
+        student_id="student-1",
+        student_email="student-1@test.com",
+    )
+    dossier.add_document(
+        SourceDocumentEntity(
+            dossier_id=dossier.id,
+            storage_key="documents/cccd.png",
+            original_file_name="cccd.png",
+            content_type="image/png",
+            file_size_bytes=100,
+        )
+    )
+    await repo.add_async(dossier)
+    await repo.save_changes_async()
+
+    storage = AsyncMock()
+    storage.download_async.return_value = b"\x89PNG fake"
+
+    ai_provider = AsyncMock()
+    ai_provider.classify_async.return_value = DocumentType.NATIONAL_ID
+    ai_provider.extract_async.return_value = ExtractionResult(
+        success=True,
+        fields=[
+            ExtractedFieldData(
+                field_name="id_number",
+                value="001204012345",
+                legibility=FieldLegibility.CLEAR,
+            )
+        ],
+    )
+
+    use_case = TriggerExtractionUseCase(repo, ai_provider, storage)
+    await use_case.execute(dossier.id)
+    await use_case.execute(dossier.id)
+
+    assert storage.download_async.await_count == 2
+    fields = await repo.get_fields_by_dossier_id_async(dossier.id)
+    assert len(fields) == 1
+    assert fields[0].field_name == "id_number"
+
+    updated_dossier = await repo.get_by_id_async(dossier.id)
+    assert updated_dossier is not None
+    assert updated_dossier.status == ProcessingStatus.AI_PROCESSED

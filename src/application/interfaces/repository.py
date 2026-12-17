@@ -55,6 +55,10 @@ class IDossierRepository(ABC):
         pass
 
     @abstractmethod
+    async def delete_fields_by_dossier_id_async(self, dossier_id: UUID) -> None:
+        pass
+
+    @abstractmethod
     async def add_crm_sync_record_async(self, record: CrmSyncRecordEntity) -> None:
         pass
 

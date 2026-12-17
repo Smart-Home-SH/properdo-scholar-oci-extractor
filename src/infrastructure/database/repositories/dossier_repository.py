@@ -1,5 +1,5 @@
 from uuid import UUID
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from src.application.interfaces.repository import CrmSyncRecordEntity, IDossierRepository
@@ -199,6 +199,11 @@ class DossierRepository(IDossierRepository):
         )
         await self.session.execute(stmt)
 
+    async def delete_fields_by_dossier_id_async(self, dossier_id: UUID) -> None:
+        await self.session.execute(
+            delete(ExtractedFieldModel).where(ExtractedFieldModel.dossier_id == dossier_id)
+        )
+
     async def add_crm_sync_record_async(self, record: CrmSyncRecordEntity) -> None:
         model = CrmSyncRecordModel(
             id=record.id,
@@ -249,6 +254,11 @@ class DossierRepository(IDossierRepository):
             )
         )
         await self.session.execute(stmt)
+
+    async def delete_fields_by_dossier_id_async(self, dossier_id: UUID) -> None:
+        await self.session.execute(
+            delete(ExtractedFieldModel).where(ExtractedFieldModel.dossier_id == dossier_id)
+        )
 
     async def save_changes_async(self) -> None:
         await self.session.commit()
