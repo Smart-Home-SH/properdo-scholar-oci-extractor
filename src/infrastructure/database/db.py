@@ -7,6 +7,8 @@ engine = create_async_engine(
     settings.async_database_url,
     echo=settings.debug,
     future=True,
+    pool_pre_ping=True,
+    pool_recycle=1800,
 )
 
 async_session_factory = async_sessionmaker(
