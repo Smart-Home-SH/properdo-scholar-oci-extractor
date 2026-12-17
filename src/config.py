@@ -6,6 +6,7 @@ class Settings(BaseSettings):
     environment: str = "development"
     debug: bool = True
     swagger_enable: bool = True
+    cors_allowed_origins: str = ""
 
     # Database
     db_host: str = "localhost"

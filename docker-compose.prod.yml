@@ -1,0 +1,131 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
+services:
+  caddy:
+    image: caddy:2.9-alpine
+    restart: unless-stopped
+    logging: *default-logging
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      - APP_DOMAIN=${APP_DOMAIN:?Set APP_DOMAIN in .env}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro,Z
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      api:
+        condition: service_healthy
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    logging: *default-logging
+    command: uvicorn src.main:app --host 0.0.0.0 --port 5000 --workers ${UVICORN_WORKERS:-2} --proxy-headers --forwarded-allow-ips="*"
+    env_file:
+      - .env
+    environment:
+      - ENVIRONMENT=production
+      - DEBUG=false
+      - SWAGGER_ENABLE=${SWAGGER_ENABLE:-false}
+      - DB_HOST=postgres
+      - REDIS_HOST=redis
+      - STORAGE_PROVIDER=s3
+      - S3_SERVICE_URL=http://seaweedfs:8333
+      - S3_PUBLIC_URL=
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      seaweedfs:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/healthz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  worker:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    logging: *default-logging
+    command: arq src.infrastructure.jobs.worker.WorkerSettings
+    env_file:
+      - .env
+    environment:
+      - ENVIRONMENT=production
+      - DEBUG=false
+      - SWAGGER_ENABLE=${SWAGGER_ENABLE:-false}
+      - DB_HOST=postgres
+      - REDIS_HOST=redis
+      - STORAGE_PROVIDER=s3
+      - S3_SERVICE_URL=http://seaweedfs:8333
+      - S3_PUBLIC_URL=
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      seaweedfs:
+        condition: service_healthy
+
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    logging: *default-logging
+    environment:
+      - POSTGRES_USER=${DB_USER:?Set DB_USER in .env}
+      - POSTGRES_PASSWORD=${DB_PASS:?Set DB_PASS in .env}
+      - POSTGRES_DB=${DB_NAME:-admission}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${DB_USER} -d ${DB_NAME:-admission}"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    logging: *default-logging
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  seaweedfs:
+    image: chrislusf/seaweedfs:4.58
+    restart: unless-stopped
+    logging: *default-logging
+    command: "server -s3 -s3.port=8333 -s3.config=/etc/seaweedfs/s3.json -filer -dir=/data -ip=seaweedfs -ip.bind=0.0.0.0"
+    volumes:
+      - seaweedfs_data:/data
+      - ./seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro,Z
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:8888/ >/dev/null 2>&1 && nc -z 127.0.0.1 8333"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+volumes:
+  postgres_data:
+  redis_data:
+  seaweedfs_data:
+  caddy_data:
+  caddy_config:

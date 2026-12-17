@@ -16,7 +16,8 @@ class S3FileStorageService(IFileStorageService):
         self.bucket = settings.s3_bucket_name
         self.region = settings.s3_region
         self.endpoint_url = settings.s3_service_url.rstrip("/")
-        self.public_url = (settings.s3_public_url or settings.s3_service_url).rstrip("/")
+        raw_public = (settings.s3_public_url or "").strip()
+        self.public_url: str | None = raw_public.rstrip("/") if raw_public else None
 
     async def _create_bucket(self, s3) -> None:
         kwargs: dict = {"Bucket": self.bucket}
@@ -61,4 +62,6 @@ class S3FileStorageService(IFileStorageService):
                 return await stream.read()
 
     def get_public_url(self, storage_key: str) -> str | None:
+        if not self.public_url:
+            return None
         return f"{self.public_url}/{self.bucket}/{storage_key}"

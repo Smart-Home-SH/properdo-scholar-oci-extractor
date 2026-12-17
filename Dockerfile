@@ -11,6 +11,11 @@ COPY alembic.ini ./
 
 RUN uv sync --frozen --no-cache
 
+RUN groupadd --system app && useradd --system --gid app --home /app app \
+    && chown -R app:app /app
+
+USER app
+
 ENV PATH="/app/.venv/bin:$PATH"
 
 EXPOSE 5454

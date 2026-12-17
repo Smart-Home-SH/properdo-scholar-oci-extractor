@@ -144,3 +144,45 @@ async def test_docs_toggle_via_swagger_enable_setting(monkeypatch):
     enabled_app = app_module.create_app()
     async with AsyncClient(transport=ASGITransport(app=enabled_app), base_url="http://test") as client:
         assert (await client.get("/docs")).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_cors_origins_restricted_in_production(monkeypatch):
+    from httpx import ASGITransport, AsyncClient
+    from src.api import app as app_module
+
+    monkeypatch.setattr(app_module.settings, "environment", "production")
+    monkeypatch.setattr(app_module.settings, "debug", False)
+    monkeypatch.setattr(app_module.settings, "cors_allowed_origins", "")
+
+    deny_app = app_module.create_app()
+    async with AsyncClient(transport=ASGITransport(app=deny_app), base_url="http://test") as client:
+        res = await client.options(
+            "/healthz",
+            headers={
+                "Origin": "https://evil.example",
+                "Access-Control-Request-Method": "GET",
+            },
+        )
+        assert "access-control-allow-origin" not in res.headers
+
+    monkeypatch.setattr(app_module.settings, "cors_allowed_origins", "https://app.example.com")
+    allow_app = app_module.create_app()
+    async with AsyncClient(transport=ASGITransport(app=allow_app), base_url="http://test") as client:
+        allowed_res = await client.options(
+            "/healthz",
+            headers={
+                "Origin": "https://app.example.com",
+                "Access-Control-Request-Method": "GET",
+            },
+        )
+        assert allowed_res.headers.get("access-control-allow-origin") == "https://app.example.com"
+
+        blocked_res = await client.options(
+            "/healthz",
+            headers={
+                "Origin": "https://evil.example",
+                "Access-Control-Request-Method": "GET",
+            },
+        )
+        assert "access-control-allow-origin" not in blocked_res.headers

@@ -37,3 +37,7 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src"]
+
+[tool.pyrefly]
+python-interpreter-path = ".venv/bin/python"
+search-path = ["."]

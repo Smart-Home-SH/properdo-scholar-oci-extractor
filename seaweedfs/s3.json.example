@@ -1,0 +1,20 @@
+{
+  "identities": [
+    {
+      "name": "scholar-extractor",
+      "credentials": [
+        {
+          "accessKey": "replace_with_strong_access_key",
+          "secretKey": "replace_with_strong_secret_key"
+        }
+      ],
+      "actions": [
+        "Admin",
+        "Read",
+        "Write",
+        "List",
+        "Tagging"
+      ]
+    }
+  ]
+}

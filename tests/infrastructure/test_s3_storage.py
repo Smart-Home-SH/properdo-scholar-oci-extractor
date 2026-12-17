@@ -35,13 +35,17 @@ def test_get_public_url_uses_public_url_override_and_strips_slash(monkeypatch):
 
     service_without_override = _make_service(
         monkeypatch,
-        service_url="http://localhost:8333/",
+        service_url="http://seaweedfs:8333/",
         public_url=None,
     )
-    assert (
-        service_without_override.get_public_url("documents/doc.pdf")
-        == "http://localhost:8333/admissions-dossiers/documents/doc.pdf"
+    assert service_without_override.get_public_url("documents/doc.pdf") is None
+
+    service_empty_override = _make_service(
+        monkeypatch,
+        service_url="http://seaweedfs:8333/",
+        public_url="",
     )
+    assert service_empty_override.get_public_url("documents/doc.pdf") is None
 
 
 @pytest.mark.asyncio
