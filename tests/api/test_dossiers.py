@@ -516,3 +516,55 @@ async def test_confirm_override_updates_all_matching_fields_across_documents(asy
         assert field["status"] == "overridden"
         assert field["needs_review"] is False
         assert "cross_document_mismatch" not in field["review_reasons"]
+
+
+@pytest.mark.asyncio
+async def test_all_failed_extraction_marks_dossier_extraction_failed(test_session):
+    from unittest.mock import AsyncMock
+    from src.application.interfaces.ai import ExtractedFieldData, ExtractionResult
+    from src.application.use_cases.extraction_use_cases import TriggerExtractionUseCase
+    from src.domain.entities import AdmissionDossierEntity, SourceDocumentEntity
+    from src.domain.enums import DocumentType, ExtractionStage, FieldLegibility, ProcessingStatus
+    from src.infrastructure.database.repositories.dossier_repository import DossierRepository
+
+    repo = DossierRepository(test_session)
+    dossier = AdmissionDossierEntity(student_id="s-fail", student_email="fail@test.com")
+    dossier.add_document(
+        SourceDocumentEntity(
+            dossier_id=dossier.id,
+            storage_key="documents/empty.pdf",
+            original_file_name="empty.pdf",
+            content_type="application/pdf",
+            file_size_bytes=0,
+        )
+    )
+    await repo.add_async(dossier)
+    await repo.save_changes_async()
+
+    storage = AsyncMock()
+    storage.download_async.return_value = b""
+    ai_fail = AsyncMock()
+    ai_fail.classify_async.return_value = DocumentType.UNKNOWN
+    ai_fail.extract_async.return_value = ExtractionResult(success=False, fields=[], error_message="bad file")
+
+    use_case = TriggerExtractionUseCase(repo, ai_fail, storage)
+    await use_case.execute(dossier.id)
+
+    failed_dossier = await repo.get_by_id_async(dossier.id)
+    assert failed_dossier is not None
+    assert failed_dossier.status == ProcessingStatus.EXTRACTION_FAILED
+    assert failed_dossier.documents[0].extraction_stage == ExtractionStage.FAILED
+
+    # Recover on successful re-extraction
+    ai_ok = AsyncMock()
+    ai_ok.classify_async.return_value = DocumentType.NATIONAL_ID
+    ai_ok.extract_async.return_value = ExtractionResult(
+        success=True,
+        fields=[ExtractedFieldData(field_name="id_number", value="001204012345", legibility=FieldLegibility.CLEAR)],
+    )
+    await TriggerExtractionUseCase(repo, ai_ok, storage).execute(dossier.id)
+
+    recovered = await repo.get_by_id_async(dossier.id)
+    assert recovered is not None
+    assert recovered.status == ProcessingStatus.AI_PROCESSED
+    assert recovered.documents[0].extraction_stage == ExtractionStage.COMPLETE

@@ -66,7 +66,11 @@ class TriggerExtractionUseCase:
             await self.repository.update_async(dossier)
             await self.repository.save_changes_async()
 
-        if dossier.status == ProcessingStatus.UPLOADED:
-            dossier.mark_ai_processed()
+        any_succeeded = any(d.extraction_stage == ExtractionStage.COMPLETE for d in dossier.documents)
+        if any_succeeded:
+            if dossier.status in (ProcessingStatus.UPLOADED, ProcessingStatus.EXTRACTION_FAILED):
+                dossier.mark_ai_processed()
+        elif dossier.documents and dossier.status == ProcessingStatus.UPLOADED:
+            dossier.mark_extraction_failed()
         await self.repository.update_async(dossier)
         await self.repository.save_changes_async()

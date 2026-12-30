@@ -55,8 +55,19 @@ from src.config import settings
 from src.domain.enums import DocumentType, FieldLegibility
 
 
+def _normalize_raw_value(raw_value: object) -> str | None:
+    if raw_value is None:
+        return None
+    if isinstance(raw_value, str):
+        stripped = raw_value.strip()
+        if not stripped or stripped.lower() in {"null", "none", "n/a"}:
+            return None
+        return stripped
+    return str(raw_value).strip() or None
+
+
 def _parse_legibility(raw_value: object, raw_legibility: object) -> FieldLegibility:
-    if raw_value is None or (isinstance(raw_value, str) and not raw_value.strip()):
+    if _normalize_raw_value(raw_value) is None:
         return FieldLegibility.NOT_FOUND
 
     if isinstance(raw_legibility, str):
@@ -139,7 +150,7 @@ FIELD_DESCRIPTIONS = {
     "mother_birth_year": "Năm sinh mẹ — 4-digit year only",
     "id_number": "Số CCCD (12-digit national ID number)",
     "issue_date": "Ngày cấp — format: dd/mm/yyyy",
-    "issuing_authority": "Nơi cấp (authority/place that issued the document)",
+    "issuing_authority": "Nơi cấp — official police issuing authority printed on the ID card itself (e.g. Cục CSQL HC về TTXH / Công an tỉnh); ignore any notarization or certification stamp (công chứng/chứng thực)",
     "institution_name": "Tên trường cấp bằng",
     "diploma_number": "Số văn bằng",
     "registry_number": "Số vào sổ cấp bằng",
@@ -181,15 +192,48 @@ class LiteLLMAiExtractionProvider(IAiExtractionProvider):
             "messages": messages,
             "response_format": {"type": "json_object"},
         }
+        if self.model_name.startswith("ollama"):
+            # Qwen3 thinking models enter greedy repetition loops at temperature=0.
+            kwargs["temperature"] = 0.2
+            kwargs["top_p"] = 0.8
+            kwargs["frequency_penalty"] = 1.05
+            kwargs["num_ctx"] = 12288
+            kwargs["max_tokens"] = 4096
+            kwargs["seed"] = 42
+        else:
+            kwargs["temperature"] = 0
         if self.api_key:
             kwargs["api_key"] = self.api_key
         if self.api_base:
             kwargs["api_base"] = self.api_base
 
-        response = await litellm.acompletion(**kwargs)
-        text_content = response.choices[0].message.content or "{}"
-        logger.info(f"LiteLLM {label} response ({self.model_name}): {text_content}")
-        return json.loads(text_content)
+        last_err: Exception | None = None
+        max_attempts = 2 if self.model_name.startswith("ollama") else 1
+        for attempt in range(max_attempts):
+            if attempt > 0:
+                kwargs["seed"] = 42 + attempt
+                logger.warning(f"Retrying LiteLLM {label} (attempt {attempt + 1}/{max_attempts}) after: {last_err}")
+
+            response = await litellm.acompletion(**kwargs)
+            choice = response.choices[0]
+            finish_reason = getattr(choice, "finish_reason", None)
+            if finish_reason == "length":
+                last_err = ValueError(f"LiteLLM {label} response truncated (finish_reason=length)")
+                continue
+
+            text_content = (choice.message.content or "").strip()
+            if not text_content:
+                last_err = ValueError(f"LiteLLM {label} returned empty content")
+                continue
+
+            logger.info(f"LiteLLM {label} response ({self.model_name}): {text_content}")
+            parsed = json.loads(text_content)
+            if not isinstance(parsed, dict) or not parsed:
+                last_err = ValueError(f"LiteLLM {label} returned empty or non-object JSON")
+                continue
+            return parsed
+
+        raise last_err or ValueError(f"LiteLLM {label} failed after {max_attempts} attempts")
 
     async def classify_async(
         self, file_content: bytes | BinaryIO, content_type: str
@@ -266,6 +310,9 @@ class LiteLLMAiExtractionProvider(IAiExtractionProvider):
         prompt = (
             f"Extract these fields from the Vietnamese {document_type.name} document:\n"
             f"{field_lines}\n\n"
+            "Rules:\n"
+            "- Preserve exact Vietnamese diacritics (dấu tiếng Việt).\n"
+            "- Use JSON null (never the string \"null\") when a field is not present.\n"
             "For each field return its value and visual legibility as one of:\n"
             '- "clear": text is sharp and unambiguous\n'
             '- "uncertain": text is blurry, partially obscured, handwritten, or hard to read\n'
@@ -279,11 +326,20 @@ class LiteLLMAiExtractionProvider(IAiExtractionProvider):
                 prompt, images, f"extract ({document_type.name})"
             )
 
+            if (
+                not any(name in parsed for name in field_names)
+                and len(parsed) == 1
+                and isinstance(next(iter(parsed.values())), dict)
+            ):
+                parsed = next(iter(parsed.values()))
+
             extracted_fields: list[ExtractedFieldData] = []
+            matched_count = 0
             for name in field_names:
                 if name in parsed and isinstance(parsed[name], dict):
+                    matched_count += 1
                     raw_val = parsed[name].get("value")
-                    val = str(raw_val) if raw_val is not None else None
+                    val = _normalize_raw_value(raw_val)
                     legibility = _parse_legibility(raw_val, parsed[name].get("legibility"))
                     extracted_fields.append(
                         ExtractedFieldData(
@@ -298,6 +354,13 @@ class LiteLLMAiExtractionProvider(IAiExtractionProvider):
                             legibility=FieldLegibility.NOT_FOUND,
                         )
                     )
+
+            if matched_count == 0:
+                return ExtractionResult(
+                    success=False,
+                    fields=[],
+                    error_message="LLM response contained none of the expected fields",
+                )
 
             return ExtractionResult(success=True, fields=extracted_fields)
         except Exception as ex:
@@ -346,7 +409,7 @@ class LiteLLMAiExtractionProvider(IAiExtractionProvider):
                     continue
 
                 raw_val = item.get("value")
-                val = str(raw_val) if raw_val is not None else None
+                val = _normalize_raw_value(raw_val)
                 legibility = _parse_legibility(raw_val, item.get("legibility"))
                 extracted_fields.append(
                     ExtractedFieldData(
@@ -354,6 +417,13 @@ class LiteLLMAiExtractionProvider(IAiExtractionProvider):
                         value=val,
                         legibility=legibility,
                     )
+                )
+
+            if not extracted_fields:
+                return ExtractionResult(
+                    success=False,
+                    fields=[],
+                    error_message="No transcript subjects extracted",
                 )
 
             return ExtractionResult(success=True, fields=extracted_fields)

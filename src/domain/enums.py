@@ -21,6 +21,7 @@ class ProcessingStatus(IntEnum):
     STAFF_VERIFIED = 4
     APPROVED = 5
     REJECTED = 6
+    EXTRACTION_FAILED = 7
 
 
 class ExtractionStage(IntEnum):

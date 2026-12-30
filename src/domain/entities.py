@@ -83,8 +83,15 @@ class AdmissionDossierEntity(BaseModel):
         return REQUIRED_TYPES.issubset(present) and bool(present.intersection(DIPLOMA_TYPES))
 
     def mark_ai_processed(self) -> None:
-        self._ensure_status(ProcessingStatus.UPLOADED, "MarkAiProcessed requires Uploaded status")
+        if self.status not in (ProcessingStatus.UPLOADED, ProcessingStatus.EXTRACTION_FAILED):
+            raise DomainException(
+                f"MarkAiProcessed requires Uploaded or ExtractionFailed status, current: {self.status.name}"
+            )
         self._transition(ProcessingStatus.AI_PROCESSED, "system")
+
+    def mark_extraction_failed(self, reason: str = "All documents failed extraction") -> None:
+        self._ensure_status(ProcessingStatus.UPLOADED, "MarkExtractionFailed requires Uploaded status")
+        self._transition(ProcessingStatus.EXTRACTION_FAILED, "system", reason)
 
     def mark_student_reviewed(self, student_id: str) -> None:
         self._ensure_status(ProcessingStatus.AI_PROCESSED, "StudentReviewed requires AiProcessed status")
