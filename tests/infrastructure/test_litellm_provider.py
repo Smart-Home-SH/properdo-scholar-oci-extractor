@@ -141,23 +141,48 @@ async def test_litellm_normalizes_string_null_and_rejects_empty_or_truncated():
     mock_ok = SimpleNamespace(
         choices=[SimpleNamespace(finish_reason="stop", message=SimpleNamespace(content=json.dumps(payload)))]
     )
-    provider = LiteLLMAiExtractionProvider(model_name="ollama_chat/qwen3-vl:8b", api_base="http://localhost:11434")
+    provider = LiteLLMAiExtractionProvider(model_name="ollama_chat/qwen3-vl:8b-instruct", api_base="http://localhost:11434")
     mock_acomp = AsyncMock(return_value=mock_ok)
     with patch("litellm.acompletion", new=mock_acomp):
         res = await provider.extract_async(b"fake", DocumentType.BIRTH_CERTIFICATE, "image/jpeg")
 
     assert res.success is True
-    assert mock_acomp.call_args.kwargs["temperature"] == 0.2
-    assert mock_acomp.call_args.kwargs["top_p"] == 0.8
-    assert mock_acomp.call_args.kwargs["frequency_penalty"] == 1.05
-    assert mock_acomp.call_args.kwargs["num_ctx"] == 12288
-    assert mock_acomp.call_args.kwargs["max_tokens"] == 4096
+    assert mock_acomp.call_args.kwargs["temperature"] == 0
+    assert mock_acomp.call_args.kwargs["num_ctx"] == 8192
+    assert mock_acomp.call_args.kwargs["max_tokens"] == 2048
     assert mock_acomp.call_args.kwargs["seed"] == 42
+    assert "frequency_penalty" not in mock_acomp.call_args.kwargs
+    assert "top_p" not in mock_acomp.call_args.kwargs
     by_name = {f.field_name: f for f in res.fields}
     assert by_name["religion"].value is None
     assert by_name["religion"].legibility == FieldLegibility.NOT_FOUND
     assert by_name["father_name"].value is None
     assert by_name["father_name"].legibility == FieldLegibility.NOT_FOUND
+
+    # Thinking model gets anti-loop sampling config
+    thinking_provider = LiteLLMAiExtractionProvider(model_name="ollama_chat/qwen3-vl:8b-thinking", api_base="http://localhost:11434")
+    mock_think = AsyncMock(return_value=mock_ok)
+    with patch("litellm.acompletion", new=mock_think):
+        await thinking_provider.extract_async(b"fake", DocumentType.BIRTH_CERTIFICATE, "image/jpeg")
+    assert mock_think.call_args.kwargs["temperature"] == 0.2
+    assert mock_think.call_args.kwargs["top_p"] == 0.8
+    assert mock_think.call_args.kwargs["frequency_penalty"] == 1.05
+    assert mock_think.call_args.kwargs["num_ctx"] == 12288
+    assert mock_think.call_args.kwargs["max_tokens"] == 4096
+
+    # Flat scalar JSON fallback
+    flat_payload = {"total_credits": "116", "gpa": "null"}
+    mock_flat = SimpleNamespace(
+        choices=[SimpleNamespace(finish_reason="stop", message=SimpleNamespace(content=json.dumps(flat_payload)))]
+    )
+    with patch("litellm.acompletion", new=AsyncMock(return_value=mock_flat)):
+        res_flat = await provider.extract_async(b"fake", DocumentType.COLLEGE_TRANSCRIPT, "image/jpeg")
+    assert res_flat.success is True
+    flat_by = {f.field_name: f for f in res_flat.fields}
+    assert flat_by["total_credits"].value == "116"
+    assert flat_by["total_credits"].legibility == FieldLegibility.CLEAR
+    assert flat_by["gpa"].value is None
+    assert flat_by["gpa"].legibility == FieldLegibility.NOT_FOUND
 
     # Truncated response -> failure instead of silent COMPLETE
     mock_trunc = SimpleNamespace(

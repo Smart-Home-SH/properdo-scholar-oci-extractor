@@ -137,8 +137,8 @@ FIELDS_BY_TYPE: dict[DocumentType, list[str]] = {
 }
 
 FIELD_DESCRIPTIONS = {
-    "surname_and_middle_name": "Họ và tên đệm (family name + middle name)",
-    "given_name": "Tên (given name only, not the full name)",
+    "surname_and_middle_name": "Họ và tên đệm (family name + middle name ONLY, EXCLUDING the final given_name word — e.g. for 'NGUYỄN VĂN AN', surname_and_middle_name='NGUYỄN VĂN' and given_name='AN')",
+    "given_name": "Tên (final given name word only, not the full name — e.g. for 'NGUYỄN VĂN AN', given_name='AN')",
     "date_of_birth": "Ngày sinh — format: dd/mm/yyyy",
     "place_of_birth": "Nơi sinh",
     "gender": "Giới tính (e.g. Nam / Nữ)",
@@ -149,8 +149,8 @@ FIELD_DESCRIPTIONS = {
     "mother_name": "Họ tên mẹ (full name of mother)",
     "mother_birth_year": "Năm sinh mẹ — 4-digit year only",
     "id_number": "Số CCCD (12-digit national ID number)",
-    "issue_date": "Ngày cấp — format: dd/mm/yyyy",
-    "issuing_authority": "Nơi cấp — official police issuing authority printed on the ID card itself (e.g. Cục CSQL HC về TTXH / Công an tỉnh); ignore any notarization or certification stamp (công chứng/chứng thực)",
+    "issue_date": "Ngày cấp (date of issue ONLY — format: dd/mm/yyyy; NEVER use expiration date 'Có giá trị đến / Date of expiry'; set null if not visible on the document)",
+    "issuing_authority": "Nơi cấp — official police issuing authority printed on the ID card itself (e.g. Cục CSQL HC về TTXH / Công an tỉnh); ignore any notarization or certification stamp (công chứng/chứng thực); set null if not visible on the document — never invent or guess",
     "institution_name": "Tên trường cấp bằng",
     "diploma_number": "Số văn bằng",
     "registry_number": "Số vào sổ cấp bằng",
@@ -192,13 +192,20 @@ class LiteLLMAiExtractionProvider(IAiExtractionProvider):
             "messages": messages,
             "response_format": {"type": "json_object"},
         }
-        if self.model_name.startswith("ollama"):
-            # Qwen3 thinking models enter greedy repetition loops at temperature=0.
-            kwargs["temperature"] = 0.2
-            kwargs["top_p"] = 0.8
-            kwargs["frequency_penalty"] = 1.05
-            kwargs["num_ctx"] = 12288
-            kwargs["max_tokens"] = 4096
+        is_ollama = self.model_name.startswith("ollama")
+        is_thinking = "thinking" in self.model_name.lower()
+        if is_ollama:
+            if is_thinking:
+                # Qwen3 thinking models enter greedy repetition loops at temperature=0.
+                kwargs["temperature"] = 0.2
+                kwargs["top_p"] = 0.8
+                kwargs["frequency_penalty"] = 1.05
+                kwargs["num_ctx"] = 12288
+                kwargs["max_tokens"] = 4096
+            else:
+                kwargs["temperature"] = 0
+                kwargs["num_ctx"] = 8192
+                kwargs["max_tokens"] = 2048
             kwargs["seed"] = 42
         else:
             kwargs["temperature"] = 0
@@ -341,6 +348,16 @@ class LiteLLMAiExtractionProvider(IAiExtractionProvider):
                     raw_val = parsed[name].get("value")
                     val = _normalize_raw_value(raw_val)
                     legibility = _parse_legibility(raw_val, parsed[name].get("legibility"))
+                    extracted_fields.append(
+                        ExtractedFieldData(
+                            field_name=name, value=val, legibility=legibility
+                        )
+                    )
+                elif name in parsed:
+                    matched_count += 1
+                    raw_val = parsed[name]
+                    val = _normalize_raw_value(raw_val)
+                    legibility = FieldLegibility.CLEAR if val is not None else FieldLegibility.NOT_FOUND
                     extracted_fields.append(
                         ExtractedFieldData(
                             field_name=name, value=val, legibility=legibility
