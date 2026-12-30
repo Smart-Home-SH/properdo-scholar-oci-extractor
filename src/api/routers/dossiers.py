@@ -9,6 +9,7 @@ from src.application.dto.intake import DossierUploadResponse, FileUploadInput
 from src.application.dto.review import ConfirmDossierRequest, DossierSummaryResponse, PrefillResponse
 from src.application.use_cases.intake_use_cases import UploadDossierUseCase
 from src.application.use_cases.review_use_cases import ConfirmDossierUseCase, GetPrefillUseCase, ListDossiersUseCase
+from src.domain.exceptions import DomainException
 from src.infrastructure.database.repositories.dossier_repository import DossierRepository
 from src.infrastructure.jobs.tasks import enqueue_crm_sync_job, enqueue_extraction_job
 
@@ -34,7 +35,10 @@ async def upload_dossier(
         )
 
     use_case = UploadDossierUseCase(repository, storage)
-    result = await use_case.execute(user.user_id, user.email, upload_inputs)
+    try:
+        result = await use_case.execute(user.user_id, user.email, upload_inputs)
+    except DomainException as ex:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(ex))
 
     await enqueue_extraction_job(result.dossier_id, session=repository.session)
 

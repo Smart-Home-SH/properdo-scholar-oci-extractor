@@ -23,9 +23,20 @@ class ExtractedFieldResponse(BaseModel):
     reviewer_override: str | None = None
 
 
+class DocumentSummaryResponse(BaseModel):
+    id: UUID
+    file_name: str
+    content_type: str
+    file_size_bytes: int
+    document_type: str
+    extraction_stage: str
+    uploaded_at: datetime
+
+
 class PrefillResponse(BaseModel):
     dossier_id: UUID
     status: str
+    documents: list[DocumentSummaryResponse] = []
     fields: list[ExtractedFieldResponse]
     missing_document_types: list[str]
     missing_required_fields: list[str]

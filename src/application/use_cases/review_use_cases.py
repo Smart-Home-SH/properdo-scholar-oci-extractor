@@ -2,6 +2,7 @@ from datetime import datetime, timezone
 from uuid import UUID
 from src.application.dto.review import (
     ConfirmDossierRequest,
+    DocumentSummaryResponse,
     DossierSummaryResponse,
     ExtractedFieldResponse,
     PrefillResponse,
@@ -61,9 +62,23 @@ class GetPrefillUseCase:
                 )
             )
 
+        doc_responses = [
+            DocumentSummaryResponse(
+                id=doc.id,
+                file_name=doc.original_file_name,
+                content_type=doc.content_type,
+                file_size_bytes=doc.file_size_bytes,
+                document_type=doc.document_type.name,
+                extraction_stage=doc.extraction_stage.name,
+                uploaded_at=doc.uploaded_at,
+            )
+            for doc in dossier.documents
+        ]
+
         return PrefillResponse(
             dossier_id=dossier.id,
             status=dossier.status.name,
+            documents=doc_responses,
             fields=field_responses,
             missing_document_types=missing_types,
             missing_required_fields=missing_required_fields,
@@ -82,31 +97,30 @@ class ConfirmDossierUseCase:
             raise KeyError(f"Dossier {dossier_id} not found")
 
         fields = await self.repository.get_fields_by_dossier_id_async(dossier_id)
-        field_map = {f.field_name: f for f in fields}
+        fields_by_name: dict[str, list] = {}
+        for f in fields:
+            fields_by_name.setdefault(f.field_name, []).append(f)
 
         for override in request.overrides:
-            if override.field_name not in field_map:
-                continue
+            for field in fields_by_name.get(override.field_name, []):
+                old_val = (
+                    field.reviewer_override
+                    if field.reviewer_override is not None
+                    else field.normalized_value
+                )
+                field.reviewer_override = override.new_value
+                field.reviewed_by = actor_id
+                field.reviewed_at = datetime.now(timezone.utc)
+                await self.repository.update_extracted_field_async(field)
 
-            field = field_map[override.field_name]
-            old_val = (
-                field.reviewer_override
-                if field.reviewer_override is not None
-                else field.normalized_value
-            )
-            field.reviewer_override = override.new_value
-            field.reviewed_by = actor_id
-            field.reviewed_at = datetime.now(timezone.utc)
-            await self.repository.update_extracted_field_async(field)
-
-            await self.repository.add_review_audit_event_async(
-                dossier_id=dossier.id,
-                actor_id=actor_id,
-                action="FieldOverride",
-                field_name=override.field_name,
-                old_value=old_val,
-                new_value=override.new_value,
-            )
+                await self.repository.add_review_audit_event_async(
+                    dossier_id=dossier.id,
+                    actor_id=actor_id,
+                    action="FieldOverride",
+                    field_name=override.field_name,
+                    old_value=old_val,
+                    new_value=override.new_value,
+                )
 
         dossier.confirm(actor_id)
         await self.repository.update_async(dossier)

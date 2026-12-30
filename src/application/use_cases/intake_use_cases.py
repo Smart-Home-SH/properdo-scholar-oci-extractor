@@ -9,6 +9,7 @@ from src.application.interfaces.repository import IDossierRepository
 from src.application.interfaces.storage import IFileStorageService
 from src.domain.entities import AdmissionDossierEntity, SourceDocumentEntity
 from src.domain.enums import DocumentType
+from src.domain.exceptions import DomainException
 
 ALLOWED_CONTENT_TYPES = {
     "application/pdf",
@@ -67,6 +68,10 @@ class UploadDossierUseCase:
                 file_size_bytes=len(content_bytes),
             )
             dossier.add_document(doc)
+
+        if not dossier.documents:
+            errors = "; ".join(v.error_message for v in validation_results if v.error_message)
+            raise DomainException(errors or "No valid files uploaded")
 
         await self.repository.add_async(dossier)
         await self.repository.save_changes_async()

@@ -47,6 +47,17 @@ async def test_dossier_upload_and_lifecycle(async_client):
     assert prefill_res.status_code == 200
     prefill_data = prefill_res.json()
     assert prefill_data["status"] in ("UPLOADED", "AI_PROCESSED")
+    assert len(prefill_data["documents"]) == 3
+    for doc_meta in prefill_data["documents"]:
+        assert {
+            "id",
+            "file_name",
+            "content_type",
+            "file_size_bytes",
+            "document_type",
+            "extraction_stage",
+            "uploaded_at",
+        }.issubset(doc_meta.keys())
 
     # List dossiers
     list_res = await async_client.get(
@@ -402,3 +413,106 @@ async def test_reextraction_downloads_once_and_replaces_fields(test_session):
     updated_dossier = await repo.get_by_id_async(dossier.id)
     assert updated_dossier is not None
     assert updated_dossier.status == ProcessingStatus.AI_PROCESSED
+
+
+@pytest.mark.asyncio
+async def test_upload_all_invalid_files_returns_400_without_creating_dossier(async_client):
+    token = create_jwt_token(user_id="user-1")
+    headers = {"Authorization": f"Bearer {token}"}
+
+    res = await async_client.post(
+        "/api/v1/admissions/dossiers/uploads",
+        files=[("files", ("note.docx", b"PK fake docx", "application/octet-stream"))],
+        headers=headers,
+    )
+    assert res.status_code == 400
+    assert "unsupported" in res.json()["detail"].lower()
+
+    list_res = await async_client.get("/api/v1/admissions/dossiers", headers=headers)
+    assert list_res.status_code == 200
+    assert list_res.json() == []
+
+
+@pytest.mark.asyncio
+async def test_confirm_override_updates_all_matching_fields_across_documents(async_client, test_session):
+    from src.domain.entities import AdmissionDossierEntity, ExtractedFieldEntity, SourceDocumentEntity
+    from src.domain.enums import DocumentType, FieldLegibility, ProcessingStatus
+    from src.infrastructure.database.repositories.dossier_repository import DossierRepository
+
+    repo = DossierRepository(test_session)
+    dossier = AdmissionDossierEntity(
+        student_id="student-1",
+        student_email="student-1@test.com",
+        status=ProcessingStatus.AI_PROCESSED,
+    )
+    cccd_doc = SourceDocumentEntity(
+        dossier_id=dossier.id,
+        document_type=DocumentType.NATIONAL_ID,
+        storage_key="cccd.pdf",
+        original_file_name="cccd.pdf",
+        content_type="application/pdf",
+        file_size_bytes=100,
+    )
+    gks_doc = SourceDocumentEntity(
+        dossier_id=dossier.id,
+        document_type=DocumentType.BIRTH_CERTIFICATE,
+        storage_key="gks.pdf",
+        original_file_name="gks.pdf",
+        content_type="application/pdf",
+        file_size_bytes=100,
+    )
+    diploma_doc = SourceDocumentEntity(
+        dossier_id=dossier.id,
+        document_type=DocumentType.HIGH_SCHOOL_DIPLOMA,
+        storage_key="diploma.pdf",
+        original_file_name="diploma.pdf",
+        content_type="application/pdf",
+        file_size_bytes=100,
+    )
+    dossier.add_document(cccd_doc)
+    dossier.add_document(gks_doc)
+    dossier.add_document(diploma_doc)
+    await repo.add_async(dossier)
+    await repo.add_extracted_field_async(
+        ExtractedFieldEntity(
+            dossier_id=dossier.id,
+            source_document_id=cccd_doc.id,
+            field_name="given_name",
+            normalized_value="KHÁNH HUYỀN",
+            legibility=FieldLegibility.CLEAR,
+        )
+    )
+    await repo.add_extracted_field_async(
+        ExtractedFieldEntity(
+            dossier_id=dossier.id,
+            source_document_id=gks_doc.id,
+            field_name="given_name",
+            normalized_value="KIỀN",
+            legibility=FieldLegibility.CLEAR,
+        )
+    )
+    await repo.save_changes_async()
+
+    token = create_jwt_token(user_id="reviewer-1")
+    headers = {"Authorization": f"Bearer {token}"}
+
+    confirm_res = await async_client.post(
+        f"/api/v1/admissions/dossiers/{dossier.id}/confirm",
+        json={"overrides": [{"field_name": "given_name", "new_value": "NGUYỄN KHÁNH HUYỀN"}]},
+        headers=headers,
+    )
+    assert confirm_res.status_code == 200, confirm_res.text
+
+    prefill_res = await async_client.get(
+        f"/api/v1/admissions/dossiers/{dossier.id}/prefill",
+        headers=headers,
+    )
+    assert prefill_res.status_code == 200
+    given_fields = [f for f in prefill_res.json()["fields"] if f["field_name"] == "given_name"]
+    assert len(given_fields) == 2
+    for field in given_fields:
+        assert field["value"] == "NGUYỄN KHÁNH HUYỀN"
+        assert field["reviewer_override"] == "NGUYỄN KHÁNH HUYỀN"
+        assert field["status"] == "overridden"
+        assert field["needs_review"] is False
+        assert "cross_document_mismatch" not in field["review_reasons"]

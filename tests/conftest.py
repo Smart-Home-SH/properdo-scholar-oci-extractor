@@ -1,3 +1,5 @@
+from unittest.mock import AsyncMock
+
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
@@ -27,7 +29,10 @@ async def test_session():
 
 
 @pytest_asyncio.fixture(scope="function")
-async def async_client(test_session):
+async def async_client(test_session, monkeypatch):
+    monkeypatch.setattr("src.api.routers.dossiers.enqueue_extraction_job", AsyncMock())
+    monkeypatch.setattr("src.api.routers.dossiers.enqueue_crm_sync_job", AsyncMock())
+
     async def _override_get_db():
         yield test_session
 
